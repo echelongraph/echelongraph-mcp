@@ -822,7 +822,7 @@ export const SHAPED = [
     live: "a forced cut: no page the API serves reaches it (each row's description is cut to 240 characters at the source)",
     size: 20_557, structured: 29_519,
   },
-  { label: "vendor_advisories_for_cve, CVE-2021-44228", tool: "vendor_advisories_for_cve", page: "default", args: { cve_id: "CVE-2021-44228" }, fixture: "vendor_advisories_for_cve", answers: ["CVE-2021-44228"], extra: ["coverage"], size: 20_906, structured: 16_503 },
+  { label: "vendor_advisories_for_cve, CVE-2021-44228", tool: "vendor_advisories_for_cve", page: "default", args: { cve_id: "CVE-2021-44228" }, fixture: "vendor_advisories_for_cve", answers: ["CVE-2021-44228"], extra: ["coverage"], size: 22_920, structured: 18_357 },
   // #2800 review: nor does any answer reach vendor_advisories_for_cve's cut: the API sends at most 20
   // advisories for a CVE (core-backend vendoradv/store.go ListAdvisoriesByCVE, LIMIT 20), each
   // without summary, affected_products or cve_ids: CVE-2021-44228's 20 are 9,753 characters of
@@ -856,7 +856,7 @@ export const SHAPED = [
     live: "a forced cut: no answer the API serves reaches it (at most 20 advisories, each a few hundred characters)",
     size: 20_134, structured: 28_563,
   },
-  { label: "get_vendor_advisory, aws 2026-098-AWS", tool: "get_vendor_advisory", page: "default", args: { vendor: "aws", advisory_id: "2026-098-AWS" }, fixture: "get_vendor_advisory", answers: ["aws 2026-098-AWS"], extra: ["coverage"], size: 3_299, structured: 3_007 },
+  { label: "get_vendor_advisory, aws 2026-098-AWS", tool: "get_vendor_advisory", page: "default", args: { vendor: "aws", advisory_id: "2026-098-AWS" }, fixture: "get_vendor_advisory", answers: ["aws 2026-098-AWS"], extra: ["coverage"], size: 3_389, structured: 3_093 },
   { label: "search_vendor_advisories, default page (query log4j)", tool: "search_vendor_advisories", page: "default", args: { query: "log4j" }, fixture: "search_vendor_advisories", answers: ["log4j"], repeat: { advisories: 20 }, set: { limit: 20 }, extra: ["coverage"], size: 36_692, structured: 25_371 },
   { label: "search_vendor_advisories, largest page (query log4j, limit 50)", tool: "search_vendor_advisories", page: "max", args: { query: "log4j", limit: 50 }, fixture: "search_vendor_advisories", answers: ["log4j"], repeat: { advisories: 50 }, set: { limit: 50 }, extra: ["coverage"], size: 25_704, structured: 28_726 },
 ];
@@ -902,15 +902,17 @@ const CVE_SUMMARY_KEPT = {
 // 7 since null from that /coverage: #3472's feed_held_since and history_scope (+640 characters of
 // text, +440 of structured result) and #3464's last_success_at, collection_state, failing_since,
 // held_back and held_back_since (+1,580, +1,080). 18,686 + 2,220 is the 20,906 here, and 14,983 +
-// 1,520 the 16,503: the drift is those fields, nothing in the rows. The other vendor cases carry one
-// window (the detail) or a larger answer, and stay within SHAPED_DRIFT.
+// 1,520 the 16,503: the drift is those fields, nothing in the rows. Since #3878's review (3.2.8) each
+// of the 20 rows also carries echelongraph_url, EchelonGraph's page of it (+2,014 characters of text,
+// +1,854 of structured result): 22,920 and 18,357. The other vendor cases carry one window (the
+// detail) or a larger answer, and stay within SHAPED_DRIFT.
 const VENDOR_WINDOW_FIELDS_SINCE_RECORD = {
-  why: "the record is 3.1.1+unreleased's server (2026-10-25), which relayed each of the 10 vendor windows with 7 fields; this checkout relays 14 (#3472's 2, #3464's 5), null from the fixture's /coverage: +2,220 characters of text and +1,520 of structured result, nothing in the rows",
+  why: "the record is 3.1.1+unreleased's server (2026-10-25), which relayed each of the 10 vendor windows with 7 fields; this checkout relays 14 (#3472's 2, #3464's 5), null from the fixture's /coverage: +2,220 characters of text and +1,520 of structured result; and since 3.2.8 each of the 20 rows carries echelongraph_url (#3878): +2,014 and +1,854",
   clears: "npm run text-bound:live -- --record on the dev box (scripts/probe-prod.sh) with this checkout's server, which records its text on the same answers; run npm test, then drop this entry",
 };
 export const TEXT_DRIFT_KNOWN = {
   cve_summary: { shaped: 2_725, recorded: 3_209, ...CVE_SUMMARY_KEPT },
-  "vendor_advisories_for_cve, CVE-2021-44228": { shaped: 20_906, recorded: 18_686, ...VENDOR_WINDOW_FIELDS_SINCE_RECORD },
+  "vendor_advisories_for_cve, CVE-2021-44228": { shaped: 22_920, recorded: 18_686, ...VENDOR_WINDOW_FIELDS_SINCE_RECORD },
 };
 
 /** #3273's review: each case whose text is more than SHAPED_DRIFT from the record's for the same label (the hosted endpoint's own text left out), with the drift; `known` (TEXT_DRIFT_KNOWN) marks the ones named there. */
@@ -945,7 +947,7 @@ export const textDriftMessage = (o) =>
 export const STRUCTURED_DRIFT_KNOWN = {
   cve_summary: { shaped: 2_565, recorded: 2_986, ...CVE_SUMMARY_KEPT },
   // #3464: TEXT_DRIFT_KNOWN's entry for the same case says why.
-  "vendor_advisories_for_cve, CVE-2021-44228": { shaped: 16_503, recorded: 14_983, ...VENDOR_WINDOW_FIELDS_SINCE_RECORD },
+  "vendor_advisories_for_cve, CVE-2021-44228": { shaped: 18_357, recorded: 14_983, ...VENDOR_WINDOW_FIELDS_SINCE_RECORD },
 };
 
 /** #3273: each case whose structured size is more than SHAPED_DRIFT from the record's for the same label (the hosted endpoint's own text left out), with the drift; `known` (STRUCTURED_DRIFT_KNOWN) marks the ones named there. */

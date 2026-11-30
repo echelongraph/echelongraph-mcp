@@ -86,9 +86,11 @@ An ID the API maps to its CVE is answered with that CVE's record, carrying `reso
 asked for, its `namespace`, and the `source` that mapped it — `enisa_euvd`, `github` or `osv`
 through EchelonGraph's alias table, or `gcve_gna0`. The note says so:
 "Resolved EUVD-2026-90503 (euvd) to CVE-2026-80276 through EchelonGraph's alias table (source enisa_euvd). Source: ENISA EUVD."
-An ID the table maps to no CVE is the API's 404, one that names several CVEs (a GHSA can) its 300
-listing them, and an alias table that could not be read its 503: each is a failed result quoting
-the API's message, never an empty one.
+An ID the table maps to no CVE is the API's 404 and an alias table that could not be read its 503:
+each is a failed result quoting the API's message, never an empty one. An ID that names several
+CVEs (a GHSA can, and a JPCERT/CC alert often does) is the API's 300 (`ALIAS_AMBIGUOUS`) listing
+them: an `invalid_input` result naming each candidate CVE (and, for a JPCERT/CC alert, the alert's
+credit), never a failure to retry; ask for one of them by its CVE ID.
 
 A `search_cves` search for such an ID lists exactly the CVEs it names, none for an ID the table
 maps to no CVE, and the page carries `resolved_from` when it names any; the note says the rows are
@@ -157,11 +159,118 @@ four of IPA's year feeds held out of the build (counts only). A withheld descrip
 carries the derived text (`description_withheld` true); a withheld title is the derived one
 (`title_withheld`). `description_excerpted` and `title_excerpted` say whether the field served
 differs from IPA's in any way, and a reference is its URL alone — IPA's source label, free-text
-identifier and title are never served. A JVNDB ID in `aliases` carries the same attribution. A JVNDB ID
+identifier and title are never served. Each record also carries `echelongraph_url`, EchelonGraph's own page
+of the record (`https://echelongraph.io/pulse/vendor-advisories/jvn/<JVNDB id>`, which only answers for a
+record naming at least one CVE and shows the record as `authority_records` does), beside IPA's `url`. A
+JVNDB ID in `aliases` carries the same attribution. A JVNDB ID
 (JVNDB-2026-000172) may be passed as `get_cve`'s `cve_id` only while EchelonGraph displays JVN
 iPedia's data; the record's `resolved_from` then names source `jvn_ipedia` with the same
 attribution, and get_cve's note carries it too. A stated product is IPA's statement
 (`echelongraph_assertion` false), never matched against an inventory.
+
+While EchelonGraph displays TWCERT/CC's TVN data, the record's `tvn_records` holds TWCERT/CC's
+Taiwan Vulnerability Notes (TVN) that name the CVE, each credited "Source: TWCERT/CC TVN" with a
+link to the record's own page on www.twcert.org.tw (`url`), where TWCERT/CC's full advisory is, and
+`echelongraph_url`, EchelonGraph's own page of the record
+(`https://echelongraph.io/pulse/vendor-advisories/twcert/<TVN id>`, which only answers for a record
+naming at least one CVE), its `language` the language of the page its values were read from (`en` or
+`zh-Hant`) and `translated` false. Each carries the record's identifiers and structured values alone:
+`id` (TVN-), `cve_ids`, `cvss` (each `{ cve_id, score, severity, version, vector }`, `cve_id` set on a
+record of several CVEs), `public_date` and `page_date` (YYYY-MM-DD), and `credit` (the Credit field,
+masked; `credit_masked` true when the record has one). No title, vendor, Affected Products, description,
+solution or link taken from the page is served or stored; the CVE's own vendor, product and
+description are CVE.org's. EchelonGraph shows and stores of a TWCERT/CC TVN record only its TVN ID,
+its CVE IDs, its CVSS scores, severities and vectors, its Public Date, the date its page shows and
+its Credit field, each as TWCERT/CC published it, not translated, and the language its page was
+served in, with a link to the record's own page on TWCERT/CC's site, where its full advisory is. No
+other text of TWCERT/CC's is shown or stored, its title, its vendor, its Affected Products, its
+Description and its Solution among it, nor is any link its page lists: a reporter's name could stand
+in any of that text, and EchelonGraph does not search it for names. Of the record's title as
+TWCERT/CC's list shows it EchelonGraph keeps only a hash, to see when it changes. The one change to
+TWCERT/CC's text is to the Credit field, which names a record's reporters: at TWCERT/CC's request
+their personal names are masked, and organisations' names are shown as published only when they are
+on EchelonGraph's reviewed list of organisations. In it only white space and punctuation separate
+words: every other character, a symbol or a number of any kind among them, is part of a word. A word
+in it is shown as published only when it is a CVE ID, an "@" that is not part of a handle, one of
+the words "and", "from", "of", "at", "the", "with", "for", "via", "by", "in", "on", "behalf" and
+"working" written in lower case with a word that is not one of them before it and after it on its
+line, or part of the name of an organisation on that list, written out in full as listed (in Latin
+letters in any case, in Chinese characters exactly). Every other word is shown as its first
+character followed by ***, an organisation's name that is not on the list included (a name is added
+to the list only after review, never by the mask), and a handle keeps its @. Two masked words with
+only white space between them, a line break included, are shown as one masked word when, on each
+side of the space, the word is of a single character or the character beside the space is in Chinese
+characters, kana or Hangul, and so are two masked words of a single character with white space or
+punctuation but no bracket between them. An e-mail address written with @ or (at), a web address
+that begins with a scheme such as https:// or with www., or a telephone number of seven or more
+digits of any script in it is removed, read across its line breaks: a line break may stand after an
+e-mail address's @ or (at), beside its host's full stops and between a telephone number's digits,
+never before its @ or (at), and ends a web address. An e-mail address's name stops at white space, a
+bracket, a quote, a comma, a semicolon, a colon, a slash and a Chinese character, kana or Hangul,
+and a word an address takes with it is removed with it, never shown. A record whose page cannot be
+read into these values (among other reasons, a field EchelonGraph does not know, a CVSS field or a
+date it cannot read whole, or markup other than text in a field it reads) is shown as its TVN ID,
+its CVE IDs and the link to its page only. Only what was read from TWCERT/CC in the last seven days
+is shown, and `read_at` says when: a record whose page has not been read yet, could not be read into
+its values, or was not read in the last seven days carries its list row alone (`record_read` false:
+its `id`, `cve_ids` and `url`) while TWCERT/CC's list naming it was; a record neither of which was
+read in the last seven days, or whose page answered 404 or 410 on three requests running, is not
+shown. A TVN ID in `aliases` carries the same attribution, and a TVN ID (TVN-202611010) may be
+passed as `get_cve`'s `cve_id` only while EchelonGraph displays TWCERT/CC's TVN data.
+
+Three more national authorities' records reach `get_cve`'s record, each only while EchelonGraph
+displays that authority's data, per CVE, and on each record's own
+EchelonGraph page (`https://echelongraph.io/pulse/vendor-advisories/<slug>/<id>`), which only answers
+for a record naming at least one CVE EchelonGraph holds that is not rejected (no list, export or search row carries them), and each relayed
+as the API serves it, in the authority's language and never translated (`translated` false), with
+`echelongraph_url`, that page (slug `jpcert`, `cert-at` or `knvd`; the id JPCERT/CC's at260035 or
+wr261126#1, a CERT.at warning's `<year>/<month>/<slug>`, a KNVD post's feed and post id,
+`info-<post id>` or `notice-<post id>`), beside the authority's own `url`, the authority's time, `published_at`
+(JPCERT/CC's is null where its feed states none), and `first_seen_at` (EchelonGraph's; null for an
+item of the first answer EchelonGraph read, `first_seen_backlog` true):
+
+- `jpcert_records`: JPCERT/CC's alerts (注意喚起) and Weekly Report items, each credited
+  "Source: JPCERT/CC" with the document's title (or, where EchelonGraph's gate withheld the title, the
+  document's class and id in EchelonGraph's words, outside any quotation) and a link to its page on
+  www.jpcert.or.jp, its
+  `kind` `alert` or `weekly_report`, its title and summary JPCERT/CC's Japanese (`language` `ja`)
+  or null where EchelonGraph's gate withheld them (`title_withheld`, `summary_withheld`). A JPCERT/CC
+  alert ID (at260035) may be passed as `get_cve`'s `cve_id` only while EchelonGraph displays
+  JPCERT/CC's data; what maps it to its CVE is JPCERT/CC's own alert as EchelonGraph holds it, not the
+  alias table, and `resolved_from` (source `jpcert-alerts`) carries the alert's `document_title`, `url`
+  and `credit`; get_cve's note names the alert and ends with JPCERT/CC's credit. An alert that names
+  more than one CVE is answered `invalid_input`, listing its CVEs and the alert's credit (the API's
+  300), and one of them is then asked for by its CVE ID.
+- `cert_at_records`: CERT.at's warnings, each credited "Source: CERT.at" with a link to the warning
+  on www.cert.at, its `kind` `warning` or `exploitation_notice` (with `kind_stated_by` CERT.at: what
+  CERT.at's TITLE says of the warning as a whole, which may name several CVEs, never a statement that
+  each CVE it names is exploited), its title CERT.at's German (`language` `de`) or null with
+  `title_withheld_by` EchelonGraph, so nothing of EchelonGraph's stands in CERT.at's title, its `text`
+  the blocks EchelonGraph's gate served (a withheld sentence a null segment, a run withheld whole one
+  `omitted` block), `published_on` (its date in Vienna) and `first_published_at` (the pubDate
+  EchelonGraph first read, which does not move).
+- `kisa_knvd_records`: KISA KNVD's posts, each credited "Source: KISA KNVD" with a link to the original
+  post on knvd.krcert.or.kr (a post without it is never served), its `kind` `vulnerability_info` or
+  `security_notice`, its title, overview and description KISA's Korean (`language` `ko`) or null where
+  the gate withheld them, KISA's scores table and affected products, and its `credits` as each
+  credit's kind, a count and the masked names only (each word of a name its first character and ***),
+  with `via`, the organisation the credit names as its coordinator, as KISA published it, only when it
+  is on EchelonGraph's list of coordinators (else `via_withheld` true).
+
+`get_vendor_advisory` reads that page too: with `vendor` `jpcert`, `cert-at`, `knvd`, `twcert` or `jvn` and
+`advisory_id` the record's id (for `twcert`, a TVN id; for `jvn`, a JVNDB id), its `data.authority_record` is
+the record exactly as the key above, `tvn_records` or (for JVN iPedia) `authority_records` serves it; for `twcert`, `data.authority_records` holds every TVN
+record served under the id that names at least one CVE EchelonGraph holds that is not rejected (TWCERT/CC has used a TVN id for more than one record), `authority_record`
+the first, and the note gives EchelonGraph's count of them, never one of TWCERT/CC's. It is a national authority's record, not a vendor advisory: the answer's `method` says so,
+its note names the authority's credit, the original `url` and `echelongraph_url`, and
+`coverage.vendor_window` is null. Its `advisory_id` and `vendor_advisory_id` are the authority's own
+record id, and it carries none of a vendor advisory's other fields (no title, severity, remediation,
+`our_first_seen_at` or `rejected_cve_ids`): `measured_at` is the record's `first_seen_at`. `advisory_id`
+must be the id in the shape the authority writes it (a CERT.at key up to 220 characters, as
+core-backend and the site take it), else the call is `invalid_input` and nothing is asked. While
+EchelonGraph does not display that authority's data, holds no such record, or the record names no CVE
+EchelonGraph holds that is not rejected, the read is a 404, as for an
+advisory no vendor holds.
 
 ## What `patch_available` says
 
@@ -384,6 +493,93 @@ undetermined CVEs are still listed, and the note still says never to report them
 trace spans that record URLs do not hold what was looked up. The endpoint reads a CPE vendor
 from the URL only, so this tool takes none.
 
+## Long answers
+
+A model pays for every character it reads, and clients differ in which part of a result they hand
+it, so each part is held to the same budget, 30,000 characters, and each is cut on its own terms:
+
+- **Claude Code** hands the model `structuredContent`, not the text blocks, and sizes it against
+  `MAX_MCP_OUTPUT_TOKENS` (25,000 tokens by default): it warns past 10,000 tokens and, past the cap,
+  saves the result to a file and hands the model its path instead. Through 2.7.x
+  `structuredContent.data` was always the answer whole (`get_cve` CVE-2021-44228: 65,540
+  characters on 2026-10-11, which Claude Code saved to a file). Since 3.0.0 it is cut to fit
+  (below). `MAX_MCP_OUTPUT_TOKENS`, set in the environment Claude Code starts in, raises its cap.
+- **A client that passes only the text blocks** (`content`) reads the first text block, cut to fit
+  as described after the next item.
+- **A program** that reads `structuredContent.data` and needs the answer whole, however long,
+  passes `full: true`: every tool takes it. A client that sizes structured results, as Claude Code
+  does, can refuse such an answer past its cap.
+
+The structured result. When the whole of it (the envelope, its notes and `data`, as compact JSON)
+would pass 30,000 characters and the call does not say `full: true`, `data` is cut, in an order each
+tool states. Where one row is large, every row is first thinned, all rows kept: `check_sbom` and
+`scan_manifest` keep each row's verdict and `cve_ids`, and every match field a prompt reads, and
+their `not_affected` and `not_assessed` rows leave first where that lets every affected row keep
+all its matches ([how](#how-check_sbom-and-scan_manifest-cut-their-rows));
+`check_affected` keeps each
+match's scores, flags, criteria and `fixed_in`, then fewer; `cve_remediation` drops each item's
+`product_ids`, then its text, keeping every advisory's state, kinds, URLs and fixed builds
+(`get_vendor_advisory` returns each text), thins `fixed_branches` (then caps each
+package's ranges) and `patches`, then cuts `fix_references`, then `patches`, then
+`fixed_branches`, advisories last, the note naming `vendor_advisories_for_cve`, which
+lists them all; `search_cves` keeps each row's
+description and scores, then the scores alone; the vendor-advisory
+tools drop `affected_products`, then `summary`. Only then do rows leave (`check_sbom` and
+`scan_manifest`: as that section says); `check_affected` drops its `excluded` and `undetermined` samples first and its
+`cve_ids`, which names every match, last; the other row tools drop rows from the end, and those that
+page say the `offset` or `limit` to read them from (`search_cves` and `search_vendor_advisories`
+also the page size whose rows fit `data` whole, counted on the rows whole). `get_cve` cuts
+`cpe_match` and `references`, each to at most the same number of entries, then
+`cpe_configurations`; `exposure_radar` cuts its daily and weekly series, each keeping its newest
+entries, then every ranking, then `kev_exposure.newest_kev`; then any other list at the top of
+`data` is cut the same way. The room left once a list fits goes back to the lists emptied before
+it, as many of their entries as fit (their first, a series its newest). No string is shortened and no value changes (a thinned row
+keeps some of its fields, each optional in the outputSchema, so `data` still validates;
+a cut adds only `matches_truncated` and `fixed_branches_truncated`). The result
+then says `data_truncated: true` (`false` on every other success), `truncated` gives each list cut,
+by its path in `data`, with its `total`, the number `returned` and, where its entries are thinned,
+`thinned: true`, and the note ends with sentences starting `DATA CUT` that say what was cut, how to
+read the rest and that the same call with `full: true` returns `data` whole.
+
+The first text block. Through 2.6.2 it was the API's JSON whatever its size. So
+when the API's JSON is longer than 30,000 characters, the first text block holds it
+cut to fit, cut from the answer whole (not from the cut `data`), the same way with or without
+`full: true`. First the same JSON is laid out with
+each row on a line of its own, which drops no character of the answer but the indentation. If
+that is still too long, a tool that returns a list of rows cuts each row to the fields it names,
+most kept first (`search_cves` keeps `cve_id`, `severity`, `cvss_v3_score`, `echelongraph_score`,
+`score_assessed`, `epss_score`, `kev_listed` and the first 200 characters of the description,
+among others), with every long string ending in "…". A list beside the rows is cut before any
+row leaves the text: `check_affected`'s
+`excluded` and `undetermined` samples keep their first 10 entries, each its `cve_id` and
+`reason`, and its `cve_ids` (each match's `cve_id`, in order) its first 10, so that every CPE
+match stays in the text, each with at least `cve_id`, `kev_listed`, `ransomware`, `epss_score`,
+`effective_score` and `score_assessed` (and `fixed_in` on a registry match; a registry list near
+the cap of 200 can leave its last matches out, KEV-listed and ransomware ones last, and the note
+says how many and names any of those), and `check_sbom`'s
+`not_sent_purls` keeps its first 10, the note saying from which position of the input the purls
+not sent run, and in what order the input's purls are counted, so that a second call can send
+them without reading the list. `scan_manifest` cuts its rows as `check_sbom` does, and its
+`not_checked` list keeps its first 20 entries. `cve_remediation` thins its advisories, then
+`fixed_branches` and `patches`, then caps each package's ranges at the most that fit (a package so
+cut carries `fixed_branches_truncated` and is named in the note, which says to read its fix with `full: true`), then drops `fix_references`,
+`patches` and `fixed_branches` rows, in `data`'s order. When even the leanest cut is too long, rows are left out of the text
+(`check_sbom` and `scan_manifest` leave out the `not_affected` rows first, then the `not_assessed` ones, and rows with a KEV-listed or ransomware match last, naming by `index` any that leave; those two kinds are cut to the leanest level and leave sooner where that lets the other rows keep their matches, and where it does not, every row is cut to that level first: see [How `check_sbom` and `scan_manifest` cut their rows](#how-check_sbom-and-scan_manifest-cut-their-rows)), and the
+note says how to read them: the `offset` to call next, a smaller `limit`, or, for advisories,
+`vendor_advisories_for_cve`. Any other answer
+keeps the first entries of each of its lists (`get_cve`'s `cpe_match` and `references`). The note
+then ends with one sentence starting `TEXT CUT` that says what the first text block leaves out
+and which tool returns a row (`get_cve`, `get_vendor_advisory`, `check_affected`, and
+`cve_intel` a CVE's fixed versions): whole in that tool's `structuredContent.data` with
+`full: true`, since its own first text block is cut past 30,000 characters too. An answer that
+fits is sent as before, pretty-printed and whole. The same answer is always cut the same way. The
+`cve://{cve_id}` resource reads `get_cve`'s record whole and cuts its `data` as `get_cve`'s first
+text block is cut, and says so: `data_truncated: true`, `truncated` naming each list it cut, and a
+note starting `DATA CUT`. The prompts ask only for what the
+text keeps: `kev_weekly_brief` reads `kev_recent` 50 rows a page, which the text holds whole;
+`triage_cve` reads CISA's due date from `get_cve`; and `sbom_review` reads each match's `fixed_in`,
+and `cve_intel`'s `fixed_branches` where the text keeps no match for a component.
+
 ## The client cut
 
 The server instructions and every tool description are held to 2,048 characters
@@ -490,6 +686,17 @@ them keeps its first 100 characters where one is longer. The text names no page 
 #3269's review it said "check N or fewer purls per call", N the rows it kept, and a call of the
 first N purls kept fewer in 34 of 89 mixes); its note says how many rows it leaves out, of which
 kinds, and that `structuredContent.data` holds them.
+
+## EchelonGraph's page of each advisory
+
+Every vendor-advisory row `vendor_advisories_for_cve`, `search_vendor_advisories` and
+`cve_remediation` (`vendor_remediations`) return, and `get_vendor_advisory`'s answer, carries
+`echelongraph_url`: EchelonGraph's own page of the advisory,
+`https://echelongraph.io/pulse/vendor-advisories/<vendor>/<vendor_advisory_id>`, the id
+percent-encoded as the site's route writes it (`RHSA-2024:1234` as `RHSA-2024%3A1234`), for every
+vendor and for NCSC-NL, beside the vendor's or the authority's own page. The server derives it from
+`vendor` and `vendor_advisory_id`, as core-backend derives the `echelongraph_url` of each record
+`get_cve` relays; a row whose vendor and id name no page the site's route serves carries none.
 
 ## How the vendor-advisory tools read each vendor's window
 

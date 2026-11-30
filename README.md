@@ -5,7 +5,10 @@
 [EchelonGraph](https://echelongraph.io)'s free public feed.
 
 It exposes EchelonGraph's CVE Pulse (NVD + MITRE-CNA *pre-NVD* + CISA-KEV + EPSS + GitHub
-GHSA, fused into one score) **plus a per-CVE internet-exposure footprint**: how many
+GHSA, and ENISA's EU KEV while EchelonGraph displays ENISA's data, fused into one score), the
+records national vulnerability authorities publish on a CVE (JVN iPedia, TWCERT/CC, JPCERT/CC,
+CERT.at and KISA KNVD, each only while EchelonGraph displays that authority's data, credited, in
+the authority's language and never translated), **plus a per-CVE internet-exposure footprint**: how many
 internet-facing services (distinct ip:port) EchelonGraph's KEV-exposure radar has on record
 running a version that maps to the CVE. Exposure counts are derived from Shodan data.
 Shodan data is owned by Shodan, which holds its copyright (© Shodan).
@@ -245,7 +248,7 @@ The example questions are ones a client can answer with that tool alone.
 |---|---|---|---|
 | `cve_summary` | CVE feed summary | Counts of active CVEs by severity band, the count with no severity band from any source (`summary.none`, sent again as `summary.unscored`: CVEs not yet scored, not a rating of None), the same CVEs counted by NVD's severity label, as provenance (`summary.nvd_critical` to `summary.nvd_none`), the rejected (withdrawn) records outside the total (`summary.rejected`), and when the feed was last updated. | *How many critical CVEs does the feed hold, and when was it last updated?* |
 | `search_cves` | Search CVEs | Search/filter CVEs (severity, min CVSS, text, sort) with EchelonGraph scores and `score_assessed`; page with `limit` and `offset`; the note names each row not yet scored. | *Find critical CVEs that mention Tomcat with a CVSS of 9 or more.* |
-| `get_cve` | CVE detail | One CVE's record: CVSS v3 and (when scored) v4, the EchelonGraph score and its confidence, whether EchelonGraph has scored it (`score_assessed`), EPSS, CISA-KEV status and known ransomware use and, for a KEV-listed CVE, CISA's own text relayed verbatim (`kev_required_action`, the action CISA requires of US federal civilian agencies, not EchelonGraph's advice; `kev_short_description`; `kev_notes_urls`), the GitHub GHSA id, references, and its published, modified and `updated_at` times. | *What are CVE-2024-3094's CVSS, EPSS and CISA-KEV status?* |
+| `get_cve` | CVE detail | One CVE's record: CVSS v3 and (when scored) v4, the EchelonGraph score and its confidence, whether EchelonGraph has scored it (`score_assessed`), EPSS, CISA-KEV status and known ransomware use and, for a KEV-listed CVE, CISA's own text relayed verbatim (`kev_required_action`, the action CISA requires of US federal civilian agencies, not EchelonGraph's advice; `kev_short_description`; `kev_notes_urls`), the GitHub GHSA id, references, and its published, modified and `updated_at` times. Each national authority's records of the CVE, only while EchelonGraph displays that authority's data: JVN iPedia's (`authority_records`), TWCERT/CC TVN's (`tvn_records`), JPCERT/CC's (`jpcert_records`), CERT.at's (`cert_at_records`) and KISA KNVD's (`kisa_knvd_records`), each credited, in the authority's language and never translated, with the authority's own link and `echelongraph_url`, EchelonGraph's own page of the record. An ID that names more than one CVE is `invalid_input` listing the candidates. | *What are CVE-2024-3094's CVSS, EPSS and CISA-KEV status?* |
 | `cve_exposure` | Internet exposure for one CVE | Internet-exposure footprint for a CVE: exposed service count (distinct ip:port, `exposed_hosts`) + hosting-country/product breakdown, from the KEV-exposure radar. | *How many exposed services does EchelonGraph's radar have on record for CVE-2023-44487?* |
 | `exposure_radar` | Exposure radar totals | Aggregate totals across the exposure radars: services running CISA-KEV CVEs; unauthenticated data stores and observability UIs, found through Shodan (LeakIX when Shodan query credits run low) and then confirmed by EchelonGraph's own identified check, which is not a pure read (on Redis it names its client; on ClickHouse its query lands in the server's query log); leaked credentials; shadow AI; and MCP servers found in EchelonGraph's own Certificate Transparency feed, by RFC 9728 verdict, protocol era and transport. Every number is labelled by what it counts, and a field the tool cannot label is left out and named. | *How many unauthenticated data stores has EchelonGraph's radar confirmed?* |
 | `kev_recent` | Recent CISA KEV additions | The CVEs CISA has added to its Known Exploited Vulnerabilities catalog, newest first (`kev_added_date`), from EchelonGraph's copy of the catalog, polled from CISA every 5 minutes: due date, vendor, product, known ransomware use, EchelonGraph's severity, CVSS, EPSS and `eg_kev_tier`, and `our_first_seen_kev`. Filter by date range, ransomware and vendor; page with `limit` and `next_cursor`. Dated by `last_successful_fetch_at`, our last successful fetch of CISA's feed; the filters travel as request headers, never in the URL. | *Which CVEs has CISA added to KEV since 1 September, and which have known ransomware use?* |
@@ -254,15 +257,17 @@ The example questions are ones a client can answer with that tool alone.
 | `check_sbom` | Check purls or an SBOM against the advisory corpus | A dependency list checked against EchelonGraph's advisory corpus (OSV.dev records and CVE records' CNA purls), one verdict per component: `affected`, `not_affected`, `undetermined` or `not_assessed`, each with its `not_assessed_reason`. Each row names the package its advisories were looked up by (`matched_package`) and how (`matched_via`: `upstream` where a deb, apk or alpine purl's upstream qualifier names the source package, which is how Debian and Alpine file advisories, else `purl_name`), and each match carries `fixed_in`, the lowest version above the component's that no affected interval of the record holds (`fixed_in_detail` names any overlapping interval it moved past), or null with `fixed_in_reason`. Pass up to 2,000 distinct purls, in a list of at most 10,000 entries, or a CycloneDX JSON or SPDX JSON document: the purls are read from it by the MCP server and only they are sent to the API, in POST bodies of at most 200 each; the document itself is not sent on. Run from npm, the server is on your machine; over the hosted endpoint (`mcp.echelongraph.io`) it is EchelonGraph's, and the document is the request body. At the API's per-component rate limit (429), the tool waits out its `Retry-After`, within 50 seconds a call; past that it answers what it has, with the purls not sent counted in `coverage.not_sent`, the reason in `coverage.not_sent_reason`, and the list in `data.not_sent_purls` (whole with `full: true`; a `DATA CUT` can cut it), never dropped silently. A deb, apk or rpm purl without a `distro` qualifier naming its release is not assessed (`distro_release_unknown`): EchelonGraph does not guess one. Only `not_affected` is clean. No ranking, no score. | *Check this CycloneDX SBOM against the advisory corpus.* |
 | `scan_manifest` | Check a lockfile against the advisory corpus | A project's lockfiles or pinned manifests checked against the same advisory corpus, one verdict per dependency, through `check_sbom`'s batch route, 50-second budget and `Retry-After` waits. Pass `files`, 1 to 20 of `filename` and `content`, up to 5,000,000 characters in all; the format is read from the filename, or set by `format`. Read: `requirements.txt` (only `==` and `===` pins; extras and markers stripped), `go.mod` (`require`, `// indirect` included, after `replace` and `exclude`), `package-lock.json` and `npm-shrinkwrap.json` (v1 to v3), `Cargo.lock`, `Gemfile.lock` (platform suffixes stripped), `composer.lock` (a leading `v` stripped), `poetry.lock` and `gradle.lockfile`. `package.json`, `pyproject.toml`, `Pipfile`, `Gemfile`, `Cargo.toml`, `composer.json` and `build.gradle` hold ranges and are refused, naming the lockfile to pass; `go.sum` is refused, as it lists module versions the build does not select; `pom.xml`, `yarn.lock` and `pnpm-lock.yaml` are not read yet. The MCP server reads the files into purls and only the purls are sent to the API; filenames and file contents are not sent on. Run from npm, the server is on your machine; over the hosted endpoint (`mcp.echelongraph.io`) it is EchelonGraph's, and the files are the request body. `data.results` holds one row per distinct purl, each match with `kev_listed`, `epss_score` and `fixed_in`. `data.not_checked` lists a call's first 2,000 entries not sent, each with its file, line and `reason`: `version_unpinned` (a range such as `django>=4`), `version_unresolved`, `local_path`, `vcs_source` or `unsupported_line`; `coverage.not_checked_by_reason` counts all, and none is clean. A call of over 40,000 lines or 300,000 JSON or TOML values, or a filename over 1,024 characters, is refused (`invalid_input`), and over the hosted endpoint one that with its body would hold over 30 MiB. A file that holds no version this tool can check answers `not_assessed` without calling the API. Only `not_affected` is clean. No ranking, no score. | *Check this package-lock.json against the advisory corpus.* |
 | `cve_intel` | CVE weakness, exploits and packages | Weakness, exploit code and detection checks (a Nuclei template, or a GitHub repository the API serves as a checker, checks whether a system is affected; it is not necessarily exploit code, and the note counts them apart), affected packages and fixed versions for one CVE, from EchelonGraph's per-CVE enrichment: `cwes`, `exploits` (at most 10, verified first) with `exploits_total`, `exploits_capped`, `exploits_by_kind` and `exploits_by_status`, `github_repo_classifications` (each listed GitHub repository's label, by `source_url`) and `github_repo_kind_counts`, `affected_packages`, `fixed_versions` and `timeline`. Each `affected_packages` row carries `fixed_branches`, every affected range of the package with its fix (`introduced`, and `fixed` or, where no fix is on record, `last_affected`), each with its OSV record (`advisory_id`, `source`), in that record's order: an installed version's fix is the first `fixed` above it that no range of its row holds (none past a range without `fixed`), in the ecosystem's version order. `fixed_version` is one range's fix, kept for compatibility, not the fix for every range; `fixed_branches` is null where a package's ranges were never loaded, and `[]` where no version range is on record, which is not a finding that no fix exists. `verified_status` is the label stored with each reference, not a guarantee that the exploit works. An empty `exploits` list is not evidence that no public exploit exists; a section the API could not read is named in `coverage.sections_failed`, never relayed as an empty list. | *Is there public exploit code for CVE-2021-44228, and which versions fix it?* |
-| `cve_remediation` | How one CVE is fixed | How one CVE is fixed, as its sources state it, in one answer; every text is relayed as its source states it, untested by EchelonGraph: `cisa` (for a KEV-listed CVE, CISA's `required_action`, `due_date`, `short_description` and `notes_urls`, verbatim; CISA directs the action at US federal civilian agencies, and it is not EchelonGraph's advice), `fixed_branches` (each affected package with every affected range and its fix), `vendor_remediations` (each vendor advisory naming the CVE, at most 20, with its `remediation_state` and the items it lists for the CVE, each with `kind`, the vendor's own category: `vendor_fix`, `workaround`, `mitigation`, `no_fix_planned`, `none_available` or `other`, or may be `no_fix_planned` if Cisco's summary says none will be released), `fix_references` (references NVD or the CNA tagged Patch or Mitigation), `patches`, `coverage` and `failed_sections`, with `fix_status`, the API's fix-status rule that CVE Pulse pages show. Given the installed `ecosystem`, `package` and `version` (all three or none), it also answers `installed` (that version's verdict) and `fixed_in`: the first version above it that no affected range on record holds, or null with `fixed_in_reason`. `remediation_state` `none_in_source` or `not_parsed`, and an empty list, are not a finding that no fix exists. A REJECTED CVE answers `not_assessed`. | *How is CVE-2021-44228 fixed, as its sources state it?* |
+| `cve_remediation` | How one CVE is fixed | How one CVE is fixed, as its sources state it, in one answer; every text is relayed as its source states it, untested by EchelonGraph: `cisa` (for a KEV-listed CVE, CISA's `required_action`, `due_date`, `short_description` and `notes_urls`, verbatim; CISA directs the action at US federal civilian agencies, and it is not EchelonGraph's advice), `fixed_branches` (each affected package with every affected range and its fix), `vendor_remediations` (each vendor advisory naming the CVE, at most 20, with `echelongraph_url` (EchelonGraph's own page of it, where the site's route serves one), its `remediation_state` and the items it lists for the CVE, each with `kind`, the vendor's own category: `vendor_fix`, `workaround`, `mitigation`, `no_fix_planned`, `none_available` or `other`, or may be `no_fix_planned` if Cisco's summary says none will be released), `fix_references` (references NVD or the CNA tagged Patch or Mitigation), `patches`, `coverage` and `failed_sections`, with `fix_status`, the API's fix-status rule that CVE Pulse pages show. Given the installed `ecosystem`, `package` and `version` (all three or none), it also answers `installed` (that version's verdict) and `fixed_in`: the first version above it that no affected range on record holds, or null with `fixed_in_reason`. `remediation_state` `none_in_source` or `not_parsed`, and an empty list, are not a finding that no fix exists. A REJECTED CVE answers `not_assessed`. | *How is CVE-2021-44228 fixed, as its sources state it?* |
 | `get_cwe` | CWE and its CVEs | One CWE (weakness class) and the CVEs classified under it: `name` and `description` from the MITRE CWE catalog EchelonGraph embeds, `total`, and one page of 50 `cves`, ordered as `order` states (CISA-KEV-listed first, then EchelonGraph score). A `total` of 0 says that no CVE in EchelonGraph's feed is classified under that CWE, not that none exists. | *Which CVEs are classified under CWE-79, CISA-KEV-listed first?* |
 | `vendor_advisories_for_cve` | Vendor advisories for one CVE | The vendor-published advisories (Microsoft MSRC, Red Hat, Cisco, Palo Alto Networks, GitHub GHSA and the other feeds EchelonGraph polls) that name one CVE, newest first, at most 20, each with `remediation_kinds` and `remediation_state` (`not_parsed`: EchelonGraph does not read that vendor's remediation, which is not a finding of none). | *Which vendor advisories name CVE-2024-3400?* |
-| `get_vendor_advisory` | Vendor advisory detail | One vendor advisory in full: description, severity, `cve_ids` and the subset with a CVE record here (`known_cve_ids`), `affected_products`, `remediation` and `references`, and `remediations`, each remediation the vendor lists with its `kind` (the vendor's own category, or may be `no_fix_planned` if Cisco's summary says none will be released), verbatim text and URL, with `remediation_state`. | *Show one of those advisories in full: affected products, remediation and references.* |
+| `get_vendor_advisory` | Vendor advisory detail | One vendor advisory in full: description, severity, `cve_ids` and the subset with a CVE record here (`known_cve_ids`), `affected_products`, `remediation` and `references`, and `remediations`, each remediation the vendor lists with its `kind` (the vendor's own category, or may be `no_fix_planned` if Cisco's summary says none will be released), verbatim text and URL, with `remediation_state`. With `vendor` `jpcert`, `cert-at`, `knvd`, `twcert` or `jvn`, and the record's id as the authority writes it, it reads EchelonGraph's page of that national authority's record instead, only while EchelonGraph displays that authority's data: `authority_record`, the record as `get_cve` relays it (for `twcert`, `authority_records` too: every record served under the TVN id), a national authority's record, not a vendor advisory. | *Show one of those advisories in full: affected products, remediation and references.* |
 | `search_vendor_advisories` | Search vendor advisories | Search vendor advisories by text (title, description, vendor, advisory ID, products, CVE IDs), vendor, severity and whether they name a CVE. The search text is sent in a request header, never in the URL. | *Search vendor advisories for FortiOS, critical severity only.* |
 
 The three vendor-advisory tools relay `vendor_published_at` (the vendor's date), `our_first_seen_at`
 (when EchelonGraph first recorded the advisory) and `withdrawn` (the vendor rescinded it; the note
-names each one, and the search leaves them out).
+names each one, and the search leaves them out). Each of their advisories, as each of
+`cve_remediation`'s `vendor_remediations`, carries `echelongraph_url`, EchelonGraph's own page of it,
+where the site's route serves one ([how it is written](https://github.com/echelongraph/echelongraph-mcp/blob/main/docs/tools.md#echelongraphs-page-of-each-advisory)).
 
 Each also relays every vendor's window in `coverage` (`vendor_windows`, or `vendor_window` for the
 detail): the advisories held, the earliest and latest `vendor_published_at` among them,
@@ -291,6 +296,10 @@ ship in the package's `docs/` folder:
   `summary.nvd_none` count by NVD's severity label (or a pre-NVD label standing in), as provenance.
 - [How `get_cve` and `search_cves` read the EchelonGraph score](https://github.com/echelongraph/echelongraph-mcp/blob/main/docs/tools.md#how-get_cve-and-search_cves-read-the-echelongraph-score):
   `score_assessed: false` is **not yet scored**, never a score of 0.
+- [How `get_cve` and `search_cves` take an EUVD, GHSA, OSV or GCVE-0 ID](https://github.com/echelongraph/echelongraph-mcp/blob/main/docs/tools.md#how-get_cve-and-search_cves-take-an-euvd-ghsa-osv-or-gcve-0-id),
+  and the national authorities' records `get_cve` relays (JVN iPedia, TWCERT/CC TVN, JPCERT/CC,
+  CERT.at, KISA KNVD), each only while EchelonGraph displays that authority's data, with its
+  credit, its language and `echelongraph_url`.
 - [What `patch_available` says](https://github.com/echelongraph/echelongraph-mcp/blob/main/docs/tools.md#what-patch_available-says),
   and the evidence `patch_evidence` names, the CVE record's own fix statement among it
   (`cna_solution`, `description_fix`): `false` means no fix evidence is on record, not that no fix
@@ -370,90 +379,16 @@ client that passes only `content` to the model still sees how the answer was mea
 
 ### Long answers
 
-A model pays for every character it reads, and clients differ in which part of a result they hand
-it, so each part is held to the same budget, 30,000 characters, and each is cut on its own terms:
-
-- **Claude Code** hands the model `structuredContent`, not the text blocks, and sizes it against
-  `MAX_MCP_OUTPUT_TOKENS` (25,000 tokens by default): it warns past 10,000 tokens and, past the cap,
-  saves the result to a file and hands the model its path instead. Through 2.7.x
-  `structuredContent.data` was always the answer whole (`get_cve` CVE-2021-44228: 65,540
-  characters on 2026-10-11, which Claude Code saved to a file). Since 3.0.0 it is cut to fit
-  (below). `MAX_MCP_OUTPUT_TOKENS`, set in the environment Claude Code starts in, raises its cap.
-- **A client that passes only the text blocks** (`content`) reads the first text block, cut to fit
-  as described after the next item.
-- **A program** that reads `structuredContent.data` and needs the answer whole, however long,
-  passes `full: true`: every tool takes it. A client that sizes structured results, as Claude Code
-  does, can refuse such an answer past its cap.
-
-The structured result. When the whole of it (the envelope, its notes and `data`, as compact JSON)
-would pass 30,000 characters and the call does not say `full: true`, `data` is cut, in an order each
-tool states. Where one row is large, every row is first thinned, all rows kept: `check_sbom` and
-`scan_manifest` keep each row's verdict and `cve_ids`, and every match field a prompt reads, and
-their `not_affected` and `not_assessed` rows leave first where that lets every affected row keep
-all its matches ([how](https://github.com/echelongraph/echelongraph-mcp/blob/main/docs/tools.md#how-check_sbom-and-scan_manifest-cut-their-rows));
-`check_affected` keeps each
-match's scores, flags, criteria and `fixed_in`, then fewer; `cve_remediation` drops each item's
-`product_ids`, then its text, keeping every advisory's state, kinds, URLs and fixed builds
-(`get_vendor_advisory` returns each text), thins `fixed_branches` (then caps each
-package's ranges) and `patches`, then cuts `fix_references`, then `patches`, then
-`fixed_branches`, advisories last, the note naming `vendor_advisories_for_cve`, which
-lists them all; `search_cves` keeps each row's
-description and scores, then the scores alone; the vendor-advisory
-tools drop `affected_products`, then `summary`. Only then do rows leave (`check_sbom` and
-`scan_manifest`: as that page says); `check_affected` drops its `excluded` and `undetermined` samples first and its
-`cve_ids`, which names every match, last; the other row tools drop rows from the end, and those that
-page say the `offset` or `limit` to read them from (`search_cves` and `search_vendor_advisories`
-also the page size whose rows fit `data` whole, counted on the rows whole). `get_cve` cuts
-`cpe_match` and `references`, each to at most the same number of entries, then
-`cpe_configurations`; `exposure_radar` cuts its daily and weekly series, each keeping its newest
-entries, then every ranking, then `kev_exposure.newest_kev`; then any other list at the top of
-`data` is cut the same way. The room left once a list fits goes back to the lists emptied before
-it, as many of their entries as fit (their first, a series its newest). No string is shortened and no value changes (a thinned row
-keeps some of its fields, each optional in the outputSchema, so `data` still validates;
-a cut adds only `matches_truncated` and `fixed_branches_truncated`). The result
-then says `data_truncated: true` (`false` on every other success), `truncated` gives each list cut,
-by its path in `data`, with its `total`, the number `returned` and, where its entries are thinned,
-`thinned: true`, and the note ends with sentences starting `DATA CUT` that say what was cut, how to
-read the rest and that the same call with `full: true` returns `data` whole.
-
-The first text block. Through 2.6.2 it was the API's JSON whatever its size. So
-when the API's JSON is longer than 30,000 characters, the first text block holds it
-cut to fit, cut from the answer whole (not from the cut `data`), the same way with or without
-`full: true`. First the same JSON is laid out with
-each row on a line of its own, which drops no character of the answer but the indentation. If
-that is still too long, a tool that returns a list of rows cuts each row to the fields it names,
-most kept first (`search_cves` keeps `cve_id`, `severity`, `cvss_v3_score`, `echelongraph_score`,
-`score_assessed`, `epss_score`, `kev_listed` and the first 200 characters of the description,
-among others), with every long string ending in "…". A list beside the rows is cut before any
-row leaves the text: `check_affected`'s
-`excluded` and `undetermined` samples keep their first 10 entries, each its `cve_id` and
-`reason`, and its `cve_ids` (each match's `cve_id`, in order) its first 10, so that every CPE
-match stays in the text, each with at least `cve_id`, `kev_listed`, `ransomware`, `epss_score`,
-`effective_score` and `score_assessed` (and `fixed_in` on a registry match; a registry list near
-the cap of 200 can leave its last matches out, KEV-listed and ransomware ones last, and the note
-says how many and names any of those), and `check_sbom`'s
-`not_sent_purls` keeps its first 10, the note saying from which position of the input the purls
-not sent run, and in what order the input's purls are counted, so that a second call can send
-them without reading the list. `scan_manifest` cuts its rows as `check_sbom` does, and its
-`not_checked` list keeps its first 20 entries. `cve_remediation` thins its advisories, then
-`fixed_branches` and `patches`, then caps each package's ranges at the most that fit (a package so
-cut carries `fixed_branches_truncated` and is named in the note, which says to read its fix with `full: true`), then drops `fix_references`,
-`patches` and `fixed_branches` rows, in `data`'s order. When even the leanest cut is too long, rows are left out of the text
-(`check_sbom` and `scan_manifest` leave out the `not_affected` rows first, then the `not_assessed` ones, and rows with a KEV-listed or ransomware match last, naming by `index` any that leave; those two kinds are cut to the leanest level and leave sooner where that lets the other rows keep their matches, and where it does not, every row is cut to that level first: see docs/tools.md), and the
-note says how to read them: the `offset` to call next, a smaller `limit`, or, for advisories,
-`vendor_advisories_for_cve`. Any other answer
-keeps the first entries of each of its lists (`get_cve`'s `cpe_match` and `references`). The note
-then ends with one sentence starting `TEXT CUT` that says what the first text block leaves out
-and which tool returns a row (`get_cve`, `get_vendor_advisory`, `check_affected`, and
-`cve_intel` a CVE's fixed versions): whole in that tool's `structuredContent.data` with
-`full: true`, since its own first text block is cut past 30,000 characters too. An answer that
-fits is sent as before, pretty-printed and whole. The same answer is always cut the same way. The
-`cve://{cve_id}` resource reads `get_cve`'s record whole and cuts its `data` as `get_cve`'s first
-text block is cut, and says so: `data_truncated: true`, `truncated` naming each list it cut, and a
-note starting `DATA CUT`. The prompts ask only for what the
-text keeps: `kev_weekly_brief` reads `kev_recent` 50 rows a page, which the text holds whole;
-`triage_cve` reads CISA's due date from `get_cve`; and `sbom_review` reads each match's `fixed_in`,
-and `cve_intel`'s `fixed_branches` where the text keeps no match for a component.
+A model pays for every character it reads, so each part of a result is held to 30,000 characters
+and cut on its own terms. When the whole structured result would pass 30,000 characters and the
+call does not say `full: true`, `data` is cut in an order each tool states: the result then says
+`data_truncated: true`, `truncated` gives each list cut, with its `total` and the number
+`returned`, and the note ends with sentences starting `DATA CUT` that say what was cut, how to read
+the rest and that the same call with `full: true` returns `data` whole; no string of `data` is
+shortened and no value changes. Past 30,000 characters the first text block holds the answer cut to fit, and its
+note ends with one sentence starting `TEXT CUT`. What each tool keeps and in what order, and which
+part Claude Code and other clients hand a model:
+[Long answers](https://github.com/echelongraph/echelongraph-mcp/blob/main/docs/tools.md#long-answers).
 
 ## Structured results
 

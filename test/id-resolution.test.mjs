@@ -73,6 +73,12 @@ const NAMESPACES = [
   ["MAL", /\bMAL-/i, "osv"],
   // #3496: JVN iPedia's record ids, accepted while EchelonGraph displays JVN iPedia's data; never said to resolve.
   ["JVNDB", /\bJVNDB-/i, "jvn_ipedia"],
+  // #3501: TWCERT/CC's Taiwan Vulnerability Note ids, accepted while EchelonGraph displays TWCERT/CC's TVN data; never
+  // said to resolve.
+  ["TVN", /\bTVN\b|\bTVN-/i, "twcert_tvn"],
+  // #3793: JPCERT/CC's alert ids (at260035), accepted while EchelonGraph displays JPCERT/CC's data, mapped by the
+  // collector's own alert (not the alias table); never said to resolve.
+  ["JPCERT", /\bat\d{6}\b|\bjpcert_at\b|\bJPCERT\/CC alert\b/i, "jpcert-alerts"],
 ];
 const OSV_FAMILY = NAMESPACES.filter(([, , source]) => source === "osv").map(([ns]) => ns);
 const SOURCE_OF = Object.fromEntries(NAMESPACES.map(([ns, , source]) => [ns, source]));
@@ -100,10 +106,13 @@ const SOURCE_NAMES = /\(source [a-z][a-z0-9_]*\)|\b(?:enisa_euvd|github|osv|gcve
 // ties it to vulnid.go and resolved_from.source.
 const KNOWN_TOKENS = new Set(["CVE", "ENISA", "GCVE", "ID", "API", ...NAMESPACES.map(([ns]) => ns)]);
 const TOKEN = /\b[A-Z][A-Z0-9]+(?:-[A-Z0-9]+)*/g;
-const prefixOf = (t) => t.replace(/-(?:\d{4}|YYYY)(?:-[0-9A-Za-z]+)*$/, "");
+const prefixOf = (t) => t.replace(/^TVN-\d{9}$/, "TVN").replace(/-(?:\d{4}|YYYY)(?:-[0-9A-Za-z]+)*$/, "");
 // #3496: "JVN iPedia" is the name of IPA's database, whose JVNDB ids are accepted; JVN's own ids (jvn.jp's
 // JVN#, JVNVU#) are not, so "JVN" alone stays unknown.
-const unknownTokens = (s) => (s.replace(/\bJVN iPedia\b/g, "").match(TOKEN) ?? []).map(prefixOf).filter((t) => !KNOWN_TOKENS.has(t));
+// #3501: "TWCERT/CC" is the authority's name (as ENISA's is), not a namespace; its TVN ids are. #3793: "JPCERT/CC"
+// likewise; its alert ids (at260035) are.
+const unknownTokens = (s) =>
+  (s.replace(/\bJVN iPedia\b/g, "").replace(/\bTWCERT\/CC\b/g, "").replace(/\bJPCERT\/CC\b/g, "").match(TOKEN) ?? []).map(prefixOf).filter((t) => !KNOWN_TOKENS.has(t));
 
 const flat = (s) => String(s).replace(/`/g, "").replace(/\s+/g, " ").trim();
 const sentencesOf = (text) => flat(text).split(/(?<=[.!?]["”]?)\s+(?=["“(]?[A-Z0-9])/);
@@ -301,7 +310,7 @@ export function stripGoComments(src) {
   return out;
 }
 // Each namespace's pattern in vulnid.go, by its variable's name.
-const PATTERN_VAR = { EUVD: "euvdPattern", "GCVE-0": "gcvePattern", GHSA: "ghsaPattern", PYSEC: "pysecPattern", GO: "goPattern", RUSTSEC: "rustsecPattern", GSD: "gsdPattern", MAL: "malPattern", JVNDB: "jvndbPattern" };
+const PATTERN_VAR = { EUVD: "euvdPattern", "GCVE-0": "gcvePattern", GHSA: "ghsaPattern", PYSEC: "pysecPattern", GO: "goPattern", RUSTSEC: "rustsecPattern", GSD: "gsdPattern", MAL: "malPattern", JVNDB: "jvndbPattern", TVN: "tvnPattern", JPCERT: "jpcertAtPattern" };
 /** The problems of core-backend's sources (read without their comments) against the namespaces named and the example IDs given. */
 export function backendProblems(sources, names, examples) {
   const vulnid = stripGoComments(sources.vulnid);
@@ -326,7 +335,7 @@ export function backendProblems(sources, names, examples) {
   }
   // GCVE-0 resolves by the specification, with no table read: that is why it resolves across the corpus.
   if (!/case id\.Namespace == vulnid\.NSGCVE && id\.GNA == 0:\s*\n\s*return aliasResolution\{cveIDs: \[\]string\{id\.CVE\}/.test(vulnIds)) out.push("vuln_ids.go: resolveID no longer answers a GCVE-0 ID with its CVE by the specification");
-  const consts = new Set([...types.matchAll(/^\s*\w+\s*=\s*"([a-z0-9_]+)"/gm)].map((m) => m[1]));
+  const consts = new Set([...types.matchAll(/^\s*\w+\s*=\s*"([a-z0-9_-]+)"/gm)].map((m) => m[1])); // #3793: jpcert-alerts
   for (const ns of names) if (!consts.has(SOURCE_OF[ns])) out.push(`vulnalias/types.go: no source "${SOURCE_OF[ns]}" (${ns})`);
   return out;
 }

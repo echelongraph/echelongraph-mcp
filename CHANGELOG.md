@@ -6,6 +6,76 @@ with a provenance attestation by the release workflow of
 [github.com/echelongraph/echelongraph-mcp](https://github.com/echelongraph/echelongraph-mcp),
 from the commit tagged `v<version>`.
 
+## 3.2.8 — 2026-11-30
+
+Four more national authorities in `get_cve`: TWCERT/CC's Taiwan Vulnerability Notes (#3501), JPCERT/CC's
+alerts and Weekly Report (#3793), CERT.at's warnings (#3801) and KISA KNVD's posts (#3500). Each is shown
+only while EchelonGraph displays that authority's data, per CVE and on each record's own EchelonGraph page,
+which only answers for a record naming at least one CVE EchelonGraph holds that is not rejected,
+credited and linked, in the authority's own language and never translated.
+
+- **Four new optional keys in `get_cve`'s record, each described in its outputSchema.** `tvn_records`
+  holds TWCERT/CC's TVN records naming the CVE, credited "Source: TWCERT/CC TVN", each record's identifiers
+  and structured values alone (its TVN id, CVE ids, CVSS, dates and Credit field) as TWCERT/CC published
+  them in English or Traditional Chinese, the Credit field's personal names masked at TWCERT/CC's request,
+  with a link to the record's own page, where TWCERT/CC's full advisory is; no title, vendor, Affected
+  Products, description or solution of TWCERT/CC's is served; only what was read from TWCERT/CC in the last
+  seven days is shown. `jpcert_records` holds JPCERT/CC's alerts and Weekly Report items, credited
+  "Source: JPCERT/CC" with the document's title (or, where EchelonGraph's gate withheld the title, the
+  document's class and id in EchelonGraph's words, outside any quotation) and a link, in JPCERT/CC's Japanese. `cert_at_records` holds CERT.at's warnings, credited "Source: CERT.at"
+  with a link, in CERT.at's German; a title EchelonGraph's gate withheld is null, with `title_withheld_by`
+  EchelonGraph, never replaced by EchelonGraph's words. `kisa_knvd_records` holds KISA KNVD's posts, credited
+  "Source: KISA KNVD" with a link to each original post (a post without it is never served), in KISA's
+  Korean, the people a post credits as masked names only. The times differ by key: `tvn_records` carries
+  `public_date` (the record page's Public Date, a day), `page_date`, `read_at` and `first_seen_at`; `jpcert_records`
+  `published_at` (JPCERT/CC's publication time, null where its feed states none), `date` and
+  `first_seen_at`; `cert_at_records` `published_at`, `published_on`, `first_published_at` and
+  `first_seen_at`; `kisa_knvd_records` `published_at` (the post's pubDate) and `first_seen_at`.
+  `first_seen_at` is EchelonGraph's; on the three display-lane keys it is null for an item of the first
+  answer EchelonGraph read (`first_seen_backlog` true), and TVN's is always set.
+- **`echelongraph_url` on every record of `jpcert_records`, `cert_at_records`, `kisa_knvd_records` and
+  `tvn_records`, and on JVN iPedia's records in `authority_records`**: EchelonGraph's own page of the record,
+  `https://echelongraph.io/pulse/vendor-advisories/<slug>/<id>` (slug `jpcert`, `cert-at`, `knvd`,
+  `twcert` or `jvn`; the id JPCERT/CC's at260035 or wr261126#1, a CERT.at warning's `<year>/<month>/<slug>`, a KNVD
+  post's `info-<post id>` or `notice-<post id>`, a TVN id, a JVNDB id, percent-encoded), beside the authority's own
+  `url`, which stays (for KISA KNVD, the link to each original post is KISA's condition). JVN iPedia's page
+  shows the record as `authority_records` does, credited "Source: JVN iPedia (IPA)" and linked to the record on
+  jvndb.jvn.jp, only while EchelonGraph displays JVN iPedia's data.
+- **`get_vendor_advisory` reads that page** with `vendor` `jpcert`, `cert-at`, `knvd`, `twcert` or `jvn`: its
+  outputSchema declares `authority_record`, the record as the CVE's key serves it, and, for `twcert`,
+  `authority_records`, every TVN record served under the id (TWCERT/CC has used a TVN id for more than
+  one record); the answer's method and note say it is a national authority's record, not a vendor
+  advisory, and the note names the authority's credit and the original link.
+- **`get_cve` accepts a TVN id** (`TVN-202611010`) while EchelonGraph displays TWCERT/CC's data (source
+  `twcert_tvn`, its note carrying TWCERT/CC's credit), **and a JPCERT/CC alert id** (`at260035`) while it
+  displays JPCERT/CC's: what maps the alert id to its CVE is JPCERT/CC's own alert, not the alias table, and
+  `resolved_from` (source `jpcert-alerts`) carries the alert's `document_title`, `url` and `credit`; the
+  note names the alert and ends with JPCERT/CC's credit. While the display is off, the API answers either
+  id 404 `ALIAS_NOT_FOUND`.
+- **`aliases` lists TVN- ids** (source `twcert_tvn`, with TWCERT/CC's attribution) only while EchelonGraph
+  displays TWCERT/CC's data. No JPCERT/CC id is ever listed among a CVE's aliases.
+- **`echelongraph_url` on every vendor-advisory row**: `vendor_advisories_for_cve`, `search_vendor_advisories`,
+  `get_vendor_advisory` and `cve_remediation` (`vendor_remediations`) give each advisory EchelonGraph's own page
+  of it, `https://echelongraph.io/pulse/vendor-advisories/<vendor>/<vendor_advisory_id, percent-encoded>`, for
+  NCSC-NL and every vendor, declared in each outputSchema; the server derives it from `vendor` and
+  `vendor_advisory_id` as the site's route writes it (a row whose id the route refuses carries none).
+- **`get_vendor_advisory` takes an authority's record id in the shape the authority writes it**, as
+  core-backend and the site do: a CERT.at key of up to 220 characters (it refused 201 to 220), and an id
+  outside the slug's shape is `invalid_input`, not asked. Its outputSchema says what the answer is for the five
+  authority slugs: `advisory_id` the authority's own record id, no `our_first_seen_at` or `rejected_cve_ids`,
+  `measured_at` the record's `first_seen_at`.
+- **An identifier naming more than one CVE** (the API's 300, `ALIAS_AMBIGUOUS`: a GHSA can, and a JPCERT/CC
+  alert often does) is now `invalid_input` listing the candidate CVEs and, for a JPCERT/CC alert, the alert's
+  credit; it was a failure that said to retry later, with the candidates dropped. On the hosted endpoint it is
+  logged at INFO, as the API's answer about the input.
+- **A TVN id's page states EchelonGraph's count** of the records it shows under the id ("EchelonGraph shows 2
+  records TWCERT/CC published under this id"), never one of TWCERT/CC's.
+- **`echelongraph://sources` names ENISA's EUVD and EU KEV and the five national authorities** among the
+  feeds no public endpoint reports a poll cadence for, each said to be shown only while EchelonGraph
+  displays that source's data.
+
+No tool is added, removed or renamed; the new keys are optional.
+
 ## 3.2.7 — 2026-11-23
 
 JVN iPedia (IPA), Japan's vulnerability database, in `get_cve` (#3496). Since 2026-11-23 EchelonGraph

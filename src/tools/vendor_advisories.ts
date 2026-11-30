@@ -89,6 +89,17 @@
 import * as z from "zod";
 import type { McpServer, StandardSchemaWithJSON } from "@modelcontextprotocol/server";
 import { answering, FULL_ARG, NO_DATA_CUT, TEXT_BUDGET_DESCRIPTION, wholePage, type DataCut, type RowKeep, type TextCut } from "../textBudget.js";
+import {
+  AUTHORITY_RECORD,
+  AUTHORITY_RECORD_METHOD,
+  AUTHORITY_RECORD_PAGES,
+  AUTHORITY_RECORDS,
+  authorityRecordAnswer,
+  isAuthorityRecordId,
+  RECORD_ID_MAX,
+  ROW_ECHELONGRAPH_URL_FIELD,
+  withOurPage,
+} from "../authorityRecords.js";
 
 // The shapes index.ts's helpers take and return, structurally.
 type FailureKind = "network" | "timeout" | "http" | "not_json" | "not_object" | "unexpected_shape";
@@ -166,7 +177,7 @@ const INTERNAL_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{1
 // What a row's two IDs are, in the outputSchema of all three tools (the detail echoes advisory_id).
 // Facts only, naming no other tool (test/description-policy.test.mjs: the MCP Directory policy).
 const ROW_ADVISORY_ID_FIELD =
-  "EchelonGraph's internal ID for this advisory, a UUID. It is not the vendor's advisory ID (vendor_advisory_id), and an advisory's detail is not looked up by it: the detail is keyed on vendor and vendor_advisory_id.";
+  "EchelonGraph's internal ID for this advisory, a UUID. It is not the vendor's advisory ID (vendor_advisory_id), and an advisory's detail is not looked up by it: the detail is keyed on vendor and vendor_advisory_id. On the detail of vendor jpcert, cert-at, knvd, twcert or jvn (a national authority's record, not a vendor advisory) it is the authority's own record id, as vendor_advisory_id is.";
 const VENDOR_ADVISORY_ID_FIELD =
   "The vendor's own ID for the advisory (e.g. RHSA-2024:1234, GHSA-xxxx-xxxx-xxxx, or the CVE ID for Microsoft and Palo Alto Networks). With vendor, it is the key an advisory's detail is looked up by, as its advisory_id argument.";
 
@@ -198,6 +209,12 @@ const rowsOf = (o: unknown): unknown[] | undefined => {
 };
 const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
 const listed = (xs: string[]) => (xs.length <= 1 ? (xs[0] ?? "") : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}`);
+
+// The founder's bar (#3878): each row of an answer's advisories carries EchelonGraph's own page of it (withOurPage).
+function withOurPages(data: object): object {
+  const rows = rowsOf(data);
+  return rows ? { ...data, advisories: rows.map(withOurPage) } : data;
+}
 
 // Each withdrawn row named by vendor and id: report it as withdrawn, never as a current advisory.
 function withdrawnNote(rows: unknown[]): string {
@@ -549,6 +566,10 @@ const VENDOR_TEXT_WITHHELD_FIELD =
 // GitHub's in github/advisory-database's LICENSE.md, both 2026-11-08).
 export const VENDOR_LICENCE_FIELD =
   "The vendor's slug. Each vendor's advisory data stays under its own licence, and EchelonGraph's terms add no restriction to it: redhat, Red Hat's security advisories, © Red Hat, Inc., licensed CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/; source https://access.redhat.com/security/data); github, the GitHub Advisory Database, licensed CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/; source https://github.com/github/advisory-database); microsoft, Microsoft's own terms (its advisory pages are not copied: the facts and EchelonGraph's title are served, with a link to Microsoft's advisory where it names a CVE ID); every other vendor, that vendor's own terms. ncsc-nl is not a vendor: it is the Dutch National Cyber Security Centre (NCSC-NL), a national authority, whose CSAF advisories are served as excerpts with its permission, in the language it published them in, never translated, each row carrying source_attribution, its credit (Source: NCSC-NL) and link, which a reuse keeps.";
+// #3878 review: what get_vendor_advisory's data is for the five authority slugs, beside a vendor's advisory (in the
+// outputSchema: the description has 8 characters of #2924's headroom left).
+const DETAIL_DATA_FIELD =
+  "The advisory. For vendor jpcert, cert-at, knvd, twcert or jvn it is a national authority's record on EchelonGraph's page of it, not a vendor advisory: advisory_id and vendor_advisory_id are the authority's own record id, authority_record (and, for twcert, authority_records) holds the record, cve_ids and known_cve_ids the CVEs it names, and it carries none of a vendor advisory's other fields: no title, severity, remediation, our_first_seen_at or rejected_cve_ids. measured_at is the record's first_seen_at, and the page answers only for a record naming at least one CVE EchelonGraph holds that is not rejected.";
 // #3642 round-3 review: what get_vendor_advisory's description says of a vendor whose text is withheld,
 // the last sentence of it, within the client cut and #2924's 100-character headroom under it
 // (requiredText.ts CLIENT_DESCRIPTION_CUT; test/prompts-resources.test.mjs).
@@ -595,6 +616,7 @@ const AdvisoryRow = z.looseObject({
   vendor: opt(z.string()).describe(VENDOR_LICENCE_FIELD),
   vendor_display_name: opt(z.string()),
   vendor_advisory_id: opt(z.string()).describe(VENDOR_ADVISORY_ID_FIELD),
+  echelongraph_url: opt(z.string()).describe(ROW_ECHELONGRAPH_URL_FIELD),
   cve_ids: opt(z.array(z.string())),
   title: opt(z.string()),
   severity: opt(z.string()),
@@ -843,7 +865,9 @@ function outputsOf(envelopeSchema: VendorAdvisoryKit["envelopeSchema"]) {
       cve_records_total: opt(z.number()).describe("How many CVE IDs the advisory names; cve_records holds the first cve_records_cap of them."),
       cve_records_cap: opt(z.number()),
       content_changed_at: opt(z.string()).describe("When what EchelonGraph's page of this advisory shows changed with no change to the advisory: when the vendor-text rule began serving; empty when none is recorded."),
-    }),
+      authority_record: AUTHORITY_RECORD, // #3878: a national authority's record on its own page (src/authorityRecords.ts)
+      authority_records: AUTHORITY_RECORDS, // #3878: every TVN record under a TVN id (TWCERT/CC reused two ids, #3485)
+    }).describe(DETAIL_DATA_FIELD),
     coverage: z.strictObject({
       vendor_window: VendorWindowSchema.nullable().describe("This advisory's vendor's window in what EchelonGraph holds; null when the windows could not be read or carry none for this vendor."),
     }),
@@ -897,8 +921,9 @@ export function registerVendorAdvisoryTools(server: McpServer, kit: VendorAdviso
     const year = Number(cve.slice(4, 8));
     try {
       const windowsRead = readWindows();
-      const r = await kit.api(`/api/v1/public/vendor-advisories/by-cve/${encodeURIComponent(cve)}`);
-      if (!r.ok) return kit.failed(tool, r);
+      const got = await kit.api(`/api/v1/public/vendor-advisories/by-cve/${encodeURIComponent(cve)}`);
+      if (!got.ok) return kit.failed(tool, got);
+      const r = { ...got, data: withOurPages(got.data) };
       const w = await windowsRead;
       const rows = rowsOf(r.data);
       const returned = rows?.length ?? null;
@@ -975,13 +1000,43 @@ export function registerVendorAdvisoryTools(server: McpServer, kit: VendorAdviso
     if (!vendor) return kit.badInput(tool, "vendor is required");
     if (!VENDOR_SLUG.test(vendor) || vendor.length > 64) return kit.badInput(tool, "vendor must be a vendor slug such as microsoft, redhat or github, as the advisory's vendor field gives it");
     if (!id) return kit.badInput(tool, "advisory_id is required");
-    if (!ADVISORY_ID.test(id)) return kit.badInput(tool, "advisory_id must be the vendor's advisory ID (vendor_advisory_id), at most 200 characters, with no control characters");
+    // #3878 review: an authority's record id in the shape the authority writes it (core-backend's and the site's
+    // shapes: a CERT.at key is up to RECORD_ID_MAX characters), a vendor's within ADVISORY_ID.
+    const authority = AUTHORITY_RECORD_PAGES[vendor];
+    if (authority && !isAuthorityRecordId(vendor, id)) {
+      return kit.badInput(
+        tool,
+        `advisory_id must be ${authority.name}'s own record id as it writes it (JPCERT/CC's at260035 or wr261126#1, a CERT.at warning's <year>/<month>/<slug> of at most ${RECORD_ID_MAX} characters, a KNVD post's info-<post id> or notice-<post id>, a TVN id such as TVN-202611010, a JVNDB id such as JVNDB-2026-000172)`,
+      );
+    }
+    if (!authority && !ADVISORY_ID.test(id)) return kit.badInput(tool, "advisory_id must be the vendor's advisory ID (vendor_advisory_id), at most 200 characters, with no control characters");
     try {
       const windowsRead = readWindows();
       const r = await kit.api(`/api/v1/public/vendor-advisories/${encodeURIComponent(vendor)}/${encodeURIComponent(id)}`);
       if (!r.ok && r.kind === "http" && r.status === 404 && INTERNAL_ID.test(id)) return internalIdRefusal(vendor, id, r.path);
       if (!r.ok) return kit.failed(tool, r);
       const w = await windowsRead;
+      // The founder's bar (#3878): every advisory and record carries EchelonGraph's own page of it.
+      const data = withOurPage(r.data);
+      // #3878: vendor jpcert, cert-at, knvd, twcert or jvn answers a national authority's record, not a vendor advisory:
+      // its own method, the authority's credit and original link in the text, no vendor window.
+      const auth = authorityRecordAnswer(vendor, data);
+      if (auth) {
+        const seen = realInstant(auth.firstSeen) ? auth.firstSeen : null;
+        return kit.succeeded(data, `${kit.okHead(tool, r.status)}${auth.text}`, {
+          state: "measured",
+          measured_at: seen,
+          method: AUTHORITY_RECORD_METHOD,
+          coverage: { vendor_window: null },
+          freshness: null,
+          notes: [
+            seen
+              ? "measured_at is the record's first_seen_at: when EchelonGraph first stored it."
+              : "measured_at is null: the record carries no first_seen_at (stored from the first answer EchelonGraph read of the authority's feed, first_seen_backlog).",
+            "coverage.vendor_window is null: an authority's record is no vendor feed's.",
+          ],
+        });
+      }
       const firstSeen = field(r.data, "our_first_seen_at");
       const cveIDs = field(r.data, "cve_ids");
       const known = field(r.data, "known_cve_ids");
@@ -1018,7 +1073,7 @@ export function registerVendorAdvisoryTools(server: McpServer, kit: VendorAdviso
         : field(r.data, "rejected_cve_ids") === null && Array.isArray(cveIDs) && cveIDs.length > 0
           ? " Whether a CVE ID it lists was rejected could not be checked (rejected_cve_ids null), which is not a finding that none was."
           : "";
-      return kit.succeeded(r.data, `${kit.okHead(tool, r.status)} Returned the advisory ${shown}.${withdrawn}${rejectedCVEs}${cves}${held}`, env);
+      return kit.succeeded(data, `${kit.okHead(tool, r.status)} Returned the advisory ${shown}.${withdrawn}${rejectedCVEs}${cves}${held}`, env);
     } catch (e) {
       return kit.crashed(tool, e);
     }
@@ -1043,8 +1098,9 @@ export function registerVendorAdvisoryTools(server: McpServer, kit: VendorAdviso
       const headers: Record<string, string> = query ? { [VENDOR_ADVISORY_SEARCH_HEADER]: encodeURIComponent(query) } : {};
       const path = `/api/v1/public/vendor-advisories?${q.toString()}`;
       const windowsRead = readWindows();
-      const r = await kit.api(path, { headers });
-      if (!r.ok) return kit.failed(tool, r);
+      const got = await kit.api(path, { headers });
+      if (!got.ok) return kit.failed(tool, got);
+      const r = { ...got, data: withOurPages(got.data) };
       const applied = field(r.data, "search_applied");
       if (query && applied !== true) {
         return kit.failed(tool, {

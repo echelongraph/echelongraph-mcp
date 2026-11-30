@@ -352,9 +352,18 @@ describe("#2783: every tool's text on production-shaped answers, under the ceili
     // merges batches, and scan_manifest adds what it read of the files (#2835); every other tool's
     // data is the one answer it read. #3013: by default it is that answer, cut as truncated says
     // (assertTextIsACut holds that on every case).
+    // #3878 (the founder's bar): the vendor-advisory tools and cve_remediation relay each advisory row with
+    // echelongraph_url, EchelonGraph's own page of it, added here as the site's route writes it.
+    const page = (r) => ({ ...r, echelongraph_url: `https://echelongraph.io/pulse/vendor-advisories/${r.vendor}/${encodeURIComponent(r.vendor_advisory_id)}` });
+    const paged = (tool, body) => {
+      if (tool === "get_vendor_advisory") return page(body);
+      if (tool === "cve_remediation" && Array.isArray(body.vendor_remediations)) return { ...body, vendor_remediations: body.vendor_remediations.map(page) };
+      if (["vendor_advisories_for_cve", "search_vendor_advisories"].includes(tool) && Array.isArray(body.advisories)) return { ...body, advisories: body.advisories.map(page) };
+      return body;
+    };
     for (const c of TOOL_CASES.filter((x) => !["exposure_radar", "cve_intel"].includes(x.tool) && x.page !== "max" && !["check_sbom", "scan_manifest"].includes(x.tool))) {
       const [body] = Object.values(served[c.label]);
-      assert.deepEqual(answerOf(c.label), body, c.label);
+      assert.deepEqual(answerOf(c.label), paged(c.tool, body), c.label);
     }
     const sbom = answerOf("check_sbom, 2,000 purls (10 batches of 200)");
     assert.equal(sbom.results.length, SBOM_MAX_PURLS, "check_sbom's data does not hold every row of the 2,000");

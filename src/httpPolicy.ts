@@ -834,15 +834,17 @@ export function apiRoute(path: string | null): string {
   return hit ? hit[1] : "(other)";
 }
 
-// The severity. The API's own answer about the input is no outage: a 400 (it refused the input,
-// which the tool reports as invalid_input) or a 404 on a route that names a record (no such CVE,
-// CWE or advisory: the tool reports no record). Those are INFO, so the log metric, which counts
-// WARNING, and its alert see only failures. A 404 on a route that names none (a list, the summary, a
-// radar's stats) means the route is gone, and is WARNING with every other failure.
+// The severity. The API's own answer about the input is no outage: a 300 (the identifier names more
+// than one CVE, ALIAS_AMBIGUOUS, which get_cve reports as invalid_input with the candidates), a 400
+// (it refused the input, which the tool reports as invalid_input) or a 404 on a route that names a
+// record (no such CVE, CWE or advisory: the tool reports no record). Those are INFO, so the log
+// metric, which counts WARNING, and its alert see only failures. A 404 on a route that names none
+// (a list, the summary, a radar's stats) means the route is gone, and is WARNING with every other
+// failure.
 // #2948's review: output_schema (the tool's own outputSchema refused the answer) is this server's fault, not an
 // upstream failure: ERROR, which the upstream metric (WARNING lines) does not count.
 export function upstreamSeverity(failureClass: string, status: number | null, route: string): "INFO" | "WARNING" | "ERROR" {
   if (failureClass === "output_schema") return "ERROR";
-  if (failureClass === "http" && (status === 400 || (status === 404 && route.includes("/:")))) return "INFO";
+  if (failureClass === "http" && (status === 300 || status === 400 || (status === 404 && route.includes("/:")))) return "INFO";
   return "WARNING";
 }

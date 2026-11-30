@@ -63,6 +63,12 @@ const adv = (vendor, id, state, items, extra = {}) => ({
   items_total: items.length,
   ...extra,
 });
+// #3878 (the founder's bar): each vendor row is relayed with echelongraph_url, EchelonGraph's own page of the advisory,
+// written here as the site's route writes it (encodeURIComponent of the id), not by the server's helper.
+const paged = (answer) =>
+  Array.isArray(answer.vendor_remediations)
+    ? { ...answer, vendor_remediations: answer.vendor_remediations.map((r) => ({ ...r, echelongraph_url: `https://echelongraph.io/pulse/vendor-advisories/${r.vendor}/${encodeURIComponent(r.vendor_advisory_id)}` })) }
+    : answer;
 const COVERAGE = (notParsed) => ({ parsed_vendors: ["redhat", "microsoft", "paloalto"], vendors_not_parsed: notParsed, vendor_advisories_listed: 3, vendor_advisory_limit: 20, item_text_cap: 2000, items_per_advisory_cap: 16 });
 const BRANCH = (introduced, fixed, last_affected = null) => ({ introduced, fixed, last_affected, source: "osv_bulk", advisory_id: "GHSA-jfh8-c2jp-5v3q" });
 // #2841: the API's fix-status rule (core-backend cve/fixstatus.go), as served.
@@ -427,7 +433,7 @@ for (const era of ERAS) {
       assert.deepEqual(seen, [REM(LOG4SHELL)], "one request, canonical id");
       const sc = res.structuredContent;
       assert.equal(sc.state, "measured");
-      assert.deepEqual(sc.data, LOG4SHELL_REMEDIATION, "data is the API's JSON whole");
+      assert.deepEqual(sc.data, paged(LOG4SHELL_REMEDIATION), "data is the API's JSON whole, each vendor row with EchelonGraph's page of it");
       assert.deepEqual(sc.coverage.vendors_not_parsed, ["cisco"]);
       assert.deepEqual(sc.coverage.sections_failed, []);
       const note = noteOf(res);
@@ -456,7 +462,7 @@ for (const era of ERAS) {
     it("#3285: CVE-2025-48013's two Packagist entries for drupal/quick_node_block are one package to the note's rule: 1.0.0's fix is 2.0.1, not 2.0.0", async () => {
       const res = await call("cve_remediation", { cve_id: "CVE-2025-48013" });
       assert.ok(!res.isError, noteOf(res));
-      assert.deepEqual(res.structuredContent.data, DRUPAL_48013, "data is the API's JSON whole");
+      assert.deepEqual(res.structuredContent.data, paged(DRUPAL_48013), "data is the API's JSON whole");
       const note = noteOf(res);
       const said = "fixed_branches lists 2 entries, 1 affected package, with 2 affected ranges, 2 with a fix on record; an installed version's fix is the first fixed above it that no range of its package holds (the fixed of the range that holds it, or, while another range still holds that version, that range's fixed), compared in the ecosystem's version order.";
       assert.ok(note.includes(said), note);
@@ -497,7 +503,7 @@ for (const era of ERAS) {
       // Percent-encoded, as the backend's matchHeaderValue decodes them; trimmed.
       assert.deepEqual(INSTALLED_HEADERS.map((h) => seenHeaders[0][h]), ["Maven", "org.apache.logging.log4j%3Alog4j-core", "2.14.1"]);
       const sc = res.structuredContent;
-      assert.deepEqual(sc.data, WITH_INSTALLED["2.14.1"], "data is the API's JSON whole");
+      assert.deepEqual(sc.data, paged(WITH_INSTALLED["2.14.1"]), "data is the API's JSON whole");
       assert.deepEqual(sc.coverage.installed_asked, { ecosystem: "Maven", package: "org.apache.logging.log4j:log4j-core", version: "2.14.1" });
       const note = noteOf(res);
       assert.match(note, /For the installed version asked \(Maven org\.apache\.logging\.log4j:log4j-core 2\.14\.1\), installed\.verdict is affected and fixed_in is 2\.15\.0: the fixed bound of the affected range \[2\.13\.0, 2\.15\.0\) that holds it, as the advisory states it; EchelonGraph has not tested it\./);
@@ -513,7 +519,7 @@ for (const era of ERAS) {
     it("#3074: fixed_in past an overlapping range is said with fixed_in_detail, never as the holding range's own bound", async () => {
       const res = await call("cve_remediation", { cve_id: LOG4SHELL, ecosystem: "Maven", package: "org.apache.logging.log4j:log4j-core", version: "2.11.0" });
       assert.ok(!res.isError, noteOf(res));
-      assert.deepEqual(res.structuredContent.data, WITH_INSTALLED["2.11.0"], "data is the API's JSON whole");
+      assert.deepEqual(res.structuredContent.data, paged(WITH_INSTALLED["2.11.0"]), "data is the API's JSON whole");
       const note = noteOf(res);
       assert.ok(
         note.includes(`installed.verdict is affected and fixed_in is 2.15.0: the first version above it that no affected range on record holds (${MOVED_PAST}), as the advisory states it; EchelonGraph has not tested it.`),
@@ -600,7 +606,7 @@ for (const era of ERAS) {
       // structured result is held to 30,000 characters, vendor_remediations leaving data from the
       // end first, every field that is not a list (fix_status, fixed_in) the answer's.
       const whole = await call("cve_remediation", { cve_id: "CVE-2099-30004", full: true });
-      assert.deepEqual(whole.structuredContent.data, HUGE);
+      assert.deepEqual(whole.structuredContent.data, paged(HUGE));
       assert.equal(whole.structuredContent.data_truncated, false);
       assert.equal(textBlocks(whole)[0], first);
       const sc = res.structuredContent;
@@ -948,7 +954,7 @@ for (const era of ERAS) {
     it("#3663: a Cisco vendor_fix stored as no_fix_planned is relayed as sent, and every text says kind may be no_fix_planned where Cisco's summary says no fix will be released", async () => {
       const rem = await call("cve_remediation", { cve_id: SG350 });
       assert.ok(!rem.isError, noteOf(rem));
-      assert.deepEqual(rem.structuredContent.data.vendor_remediations, SG350_REMEDIATION.vendor_remediations, "the Cisco item is relayed as the API sent it");
+      assert.deepEqual(rem.structuredContent.data.vendor_remediations, paged(SG350_REMEDIATION).vendor_remediations, "the Cisco item is relayed as the API sent it");
       assert.ok(
         noteOf(rem).includes(`Vendor remediation for ${SG350}, by the vendor's own category ${CISCO_NO_FIX}: no_fix_planned from cisco ${SG350_ADV}.`),
         noteOf(rem),

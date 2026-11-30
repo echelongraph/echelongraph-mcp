@@ -814,11 +814,13 @@ describe("#3269's review: clean rows leave to keep matches, not to raise a cap; 
   // "before any affected row loses its matches"; where the affected rows cannot keep matches even
   // with every clean row gone (five Debian 12 purls and 200 clean ones), every row is cut to the
   // leanest level and the clean rows stay, as docs/tools.md says.
-  it("the README says what the text cut does where the affected rows cannot keep their matches: every row is cut to the leanest level, and the clean rows stay (five Debian 12 purls and 200 clean)", async () => {
-    const readme = readPkgFile("README.md");
+  // Since 3.2.8 the README's "Long answers" detail is docs/tools.md's (#3012: reference moves to docs/), so the clause is
+  // read from the README and that page together.
+  it("the README and docs/tools.md say what the text cut does where the affected rows cannot keep their matches: every row is cut to the leanest level, and the clean rows stay (five Debian 12 purls and 200 clean)", async () => {
+    const readme = `${readPkgFile("README.md")}\n\n${readPkgFile("docs/tools.md")}`;
     assert.doesNotMatch(readme, /leave them out before any affected row loses its matches/);
     assert.doesNotMatch(readme, /rows leave before an affected row's matches are cut/);
-    assert.ok(readme.replace(/\s+/g, " ").includes("those two kinds are cut to the leanest level and leave sooner where that lets the other rows keep their matches, and where it does not, every row is cut to that level first"), "README's text-cut clause");
+    assert.ok(readme.replace(/\s+/g, " ").includes("those two kinds are cut to the leanest level and leave sooner where that lets the other rows keep their matches, and where it does not, every row is cut to that level first"), "the README's or docs/tools.md's text-cut clause");
     assert.ok(readPkgFile("docs/tools.md").replace(/\s+/g, " ").includes("only where that cannot fit is every row cut so, and then rows leave, those two kinds first"));
     const purls = [...purlsOf(DEBIAN), ...Array.from({ length: 200 }, (_, c) => cleanDeb(c).purl)];
     const shown = JSON.parse((await call(purls)).content[0].text).results;

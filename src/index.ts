@@ -76,6 +76,7 @@ import { registerVendorAdvisoryTools } from "./tools/vendor_advisories.js";
 import { registerPrompts } from "./prompts.js";
 import { registerResources } from "./resources.js";
 import { withSchemaRefusal } from "./schemaRefusal.js";
+import { AUTHORITY_RESOLVED_FROM_FIELDS, CERT_AT_RECORDS, JPCERT_ARG, JPCERT_RECORDS, JPCERT_RESOLVED_FROM, JVN_RECORD, KNVD_RECORDS, TVN_RECORD, authorityResolvedVia } from "./authorityRecords.js";
 import {
   answering,
   answeringNow,
@@ -160,6 +161,9 @@ type Failure = {
   // describeFailure names it.
   timeoutMs?: number;
   detail: string;
+  // A 300's own JSON object (the API's ALIAS_AMBIGUOUS: an identifier naming more than one CVE, its candidates, and, for
+  // an authority's document, resolved_from with its credit), which get_cve lists (#3878 review). Only a 300 carries it.
+  answer?: object;
 };
 export type ApiResult = { ok: true; status: number; data: object; bytes?: number } | Failure;
 
@@ -205,6 +209,16 @@ function apiMessage(body: string): string {
     // not JSON — fall through to the raw snippet
   }
   return snippet(body);
+}
+
+// A body that is one JSON object, or undefined (a 300's answer: ALIAS_AMBIGUOUS, read by get_cve).
+function jsonObject(body: string): object | undefined {
+  try {
+    const parsed: unknown = JSON.parse(body);
+    return parsed !== null && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 // A Retry-After header as whole seconds from now: delta-seconds, or an HTTP-date (RFC 9110
@@ -293,7 +307,11 @@ export async function api(path: string, init?: ApiInit & { maxBytes?: number }):
     }
     if (!res.ok) {
       const retryAfter = retryAfterSeconds(res.headers.get("retry-after"));
-      return reported({ ok: false, kind: "http", path, ...m, status: res.status, ...(retryAfter === undefined ? {} : { retryAfter }), detail: apiMessage(body) }, "http");
+      const answer = res.status === 300 ? jsonObject(body) : undefined;
+      return reported(
+        { ok: false, kind: "http", path, ...m, status: res.status, ...(retryAfter === undefined ? {} : { retryAfter }), detail: apiMessage(body), ...(answer ? { answer } : {}) },
+        "http",
+      );
     }
     let data: unknown;
     try {
@@ -1163,16 +1181,21 @@ async function searchCVEs(a: SearchArgs): Promise<ToolResult> {
 // without it, and the longer attribution the API sends in data (the EU KEV listing's) is not
 // repeated in the note (#2531's repeat share). #3496: a JVNDB id resolved through JVN iPedia's
 // mapping (source jvn_ipedia, IPA's data) is followed by IPA's credit the same way
-// (JVN_IPEDIA_ATTRIBUTION, core-backend vulnalias.JVNAttribution), whatever the API sent.
+// (JVN_IPEDIA_ATTRIBUTION, core-backend vulnalias.JVNAttribution), whatever the API sent. #3501: a
+// TVN id resolved through TWCERT/CC's mapping (source twcert_tvn) is followed by TWCERT/CC's credit
+// (TVN_ATTRIBUTION, core-backend vulnalias.TVNAttribution) the same way.
 const EUVD_ATTRIBUTION = "Source: ENISA EUVD.";
 const JVN_IPEDIA_ATTRIBUTION = "Source: JVN iPedia (IPA).";
-const RESOLVED_ATTRIBUTION: Record<string, string> = { enisa_euvd: EUVD_ATTRIBUTION, jvn_ipedia: JVN_IPEDIA_ATTRIBUTION };
+const TVN_ATTRIBUTION = "Source: TWCERT/CC TVN.";
+const RESOLVED_ATTRIBUTION: Record<string, string> = { enisa_euvd: EUVD_ATTRIBUTION, jvn_ipedia: JVN_IPEDIA_ATTRIBUTION, twcert_tvn: TVN_ATTRIBUTION };
 function resolvedVia(rf: unknown): { id: string; how: string; attribution: string } | null {
   const id = strAt(rf, "id");
   const ns = strAt(rf, "namespace");
   const source = strAt(rf, "source");
   if (!id || !ns || !source) return null;
   if (source === "gcve_gna0") return { id: `${id} (${ns})`, how: "by the GCVE specification, under which a GCVE-0 ID is its CVE ID", attribution: "" };
+  const own = authorityResolvedVia(id, ns, source, strAt(rf, "document_title") ?? "", strAt(rf, "url") ?? ""); // #3793: a JPCERT/CC alert id
+  if (own) return own;
   return {
     id: `${id} (${ns})`,
     how: `through EchelonGraph's alias table (source ${source})`,
@@ -1360,13 +1383,33 @@ function remediationSummaryNote(cve: string, rec: object): string {
 // other list at the top level of the record. The remediation summary (#2841), an object, is never
 // cut, so its fix_status is whole at every level.
 const GET_CVE_DATA: DataCut = { steps: [{ lists: ["cpe_match", "references"] }, { lists: ["cpe_configurations"] }] };
+// #3878 review: an identifier that names more than one CVE (the API's 300, ALIAS_AMBIGUOUS: a GHSA can, and a JPCERT/CC
+// alert often does) is the API's answer about the input, not an outage: invalid_input, its candidates listed and, for an
+// authority's document, the document's credit, never "retry later" (the same ID never resolves on a retry). An answer
+// without two candidate CVE ids is the generic failure.
+function ambiguousID(tool: string, id: string, f: Failure): ToolResult {
+  const listed = field(f.answer, "candidates");
+  const candidates = Array.isArray(listed) ? listed.filter((c): c is string => typeof c === "string" && CVE_ID.test(c)) : [];
+  if (candidates.length < 2) return failed(tool, f);
+  const from = field(f.answer, "resolved_from");
+  const credit = strAt(from, "credit");
+  const what = strAt(from, "source") === "jpcert-alerts" ? "JPCERT/CC's own alert as EchelonGraph holds it" : "the document it names, as EchelonGraph holds it";
+  const doc = credit ? ` What names them is ${what}: ${credit}.` : "";
+  const why = `${id} names more than one CVE (HTTP 300, ALIAS_AMBIGUOUS): ${candidates.join(", ")}`;
+  return failure(
+    "invalid_input",
+    `${tool} FAILED ${INVALID_INPUT}: ${why}.${doc} Call ${tool} again with one of them by its CVE ID. The API answered, so this is no outage, and the same ID does not resolve on a retry; nothing was measured, so this is not a finding about any of these CVEs.`,
+    { kind: "http", path: f.path, status: 300, message: why },
+  );
+}
+
 async function getCVE(cve_id: string): Promise<ToolResult> {
   const tool = "get_cve";
   const id = cve_id.trim();
   if (!id) return badInput(tool, "cve_id is required");
   try {
     const r = await api(`/api/v1/public/cves/${encodeURIComponent(id)}`);
-    if (!r.ok) return failed(tool, r);
+    if (!r.ok) return r.kind === "http" && r.status === 300 ? ambiguousID(tool, id, r) : failed(tool, r);
     const written = strAt(r.data, "updated_at");
     const cve = strAt(r.data, "cve_id") ?? id;
     return succeeded(r.data, `${okHead(tool, r.status)} Returned the record for ${cve}.${resolvedNote(cve, r.data)}${cveScoreNote(cve, r.data)}${componentsNote(cve, r.data)}${bodNote(cve, r.data)}${kevTextNote(r.data)}${euKevNote(r.data)}${cnaRecordNote(cve, r.data)}${remediationSummaryNote(cve, r.data)}`, {
@@ -3197,9 +3240,9 @@ const EG_PRIORITY_FIELD =
 // #2868: the record's identity, as GET /cves/:id serves it (core-backend cve/vuln_ids.go). One
 // constant string each, like the others here.
 const ALIASES_FIELD =
-  "The CVE's other identifiers that EchelonGraph holds, by namespace then id: GitHub GHSA ids (source github), OSV ids such as PYSEC- and GO- (source osv), ENISA EUVD ids (source enisa_euvd) and JVN iPedia JVNDB- ids (source jvn_ipedia), each with first_seen_at and, where the source dates it, source_updated_at. An ENISA EUVD id carries attribution, Source: ENISA EUVD, and a JVNDB id Source: JVN iPedia (IPA); no other id does. EUVD and JVNDB ids are listed only while EchelonGraph displays that source's data. A GCVE-0 id is never listed: it is the CVE id itself. Absent where the alias table could not be read, and from an API older than the field.";
+  "The CVE's other identifiers that EchelonGraph holds, by namespace then id: GitHub GHSA ids (source github), OSV ids such as PYSEC- and GO- (source osv), ENISA EUVD ids (source enisa_euvd), JVN iPedia JVNDB- ids (source jvn_ipedia) and TWCERT/CC TVN- ids (source twcert_tvn), each with first_seen_at and, where the source dates it, source_updated_at. An ENISA EUVD id carries attribution, Source: ENISA EUVD, a TVN id Source: TWCERT/CC TVN, and a JVNDB id Source: JVN iPedia (IPA); no other id does. EUVD, JVNDB and TVN ids are listed only while EchelonGraph displays that source's data. A GCVE-0 id is never listed: it is the CVE id itself. Absent where the alias table could not be read, and from an API older than the field.";
 const RESOLVED_FROM_FIELD =
-  "Present when the identifier asked for was not the CVE id: id and namespace are what was asked for (an EUVD, GHSA, OSV or GCVE-0 id, or a JVN iPedia JVNDB- id while EchelonGraph displays JVN iPedia's data), and source what mapped it to this CVE: enisa_euvd, github, osv or jvn_ipedia through EchelonGraph's alias table, or gcve_gna0, the GCVE specification, under which GCVE-0-YYYY-N is CVE-YYYY-N. With source enisa_euvd it carries attribution, Source: ENISA EUVD; with source jvn_ipedia, Source: JVN iPedia (IPA).";
+  "Present when the identifier asked for was not the CVE id: id and namespace are what was asked for (an EUVD, GHSA, OSV or GCVE-0 id, a JVN iPedia JVNDB- id while EchelonGraph displays JVN iPedia's data, or a TWCERT/CC TVN- id while EchelonGraph displays TWCERT/CC's TVN data), and source what mapped it to this CVE: enisa_euvd, github, osv, twcert_tvn or jvn_ipedia through EchelonGraph's alias table, or gcve_gna0, the GCVE specification, under which GCVE-0-YYYY-N is CVE-YYYY-N. With source enisa_euvd it carries attribution, Source: ENISA EUVD; with source twcert_tvn, Source: TWCERT/CC TVN; with source jvn_ipedia, Source: JVN iPedia (IPA).";
 const EU_KEV_FIELD =
   "The CVE's listing on ENISA's EU Known Exploited Vulnerabilities catalogue: date_added (ENISA's own date for it), reported_by (the reporting source as ENISA records it), euvd_id, vendor_project, product and first_seen_at, with source enisa_euvd and attribution, ENISA's acknowledgement beginning Source: ENISA EUVD, on every listing. It is ENISA's data, not EchelonGraph's or CISA's; kev_listed is CISA's catalog. Absent where ENISA's catalogue does not list the CVE, while EchelonGraph does not display ENISA's data, and from an API older than the field.";
 // #3496: JVN iPedia's records of the CVE and the products they state, as GET /cves/:id serves them
@@ -3211,18 +3254,29 @@ const JVN_IPEDIA_NOTE =
   "IPA's title, and each sentence or list line of IPA's description, is shown only when it matches, in full, one of a closed list of templates written from IPA's own records: fixed wording, with slots that hold only the record's own product and vendor names as its CPE product data states them, a version, a CVE, CWE or JVN identifier, a number, or one entry of a closed list of weakness and impact phrases (or MITRE's name for one of the record's CWE ids). Every other word of IPA's text is left out, and nothing is cut from a sentence or a title to make it match. A description that lost any of IPA's text ends “[sentences omitted]”; when nothing of it matches, or none of its sentences that say what is vulnerable does, EchelonGraph shows a summary, and in place of a title a title, derived from the record's structured fields, with a link to IPA's text. The structured fields are shown only inside closed grammars (the CVSS version, severity, type, vector and score; the CPE name and its version), and a value outside them is not shown. IPA's product data (each product's vendor and product names and every part of its CPE name) is shown only when it passes one closed check, which a value fails when it holds a character outside ASCII (a no-break or other non-ASCII space included) or a control character other than white space (tab, line feed, carriage return, vertical tab, form feed are collapsed), an at-sign (“@”, “%40”, “(at)”, “[at]” and other written forms, or “at” followed by “dot”), an address or a host name (a scheme such as “https:”, “mailto:” or “skype:”, a double slash, “www.”, a dot written in brackets such as “[.]” or “(dot)”, or as “-dot-” or “_dot_” in lower case or capitals, an IP address outside a CPE name's version and update, or a host on a public suffix or a special-use top-level name, wherever it stands and whether its dots are written plainly, in any of those spellings, as “ dot ” or “ DOT ”, or with a space beside them (an abbreviation's full stop such as “Co. ” is no host's dot before a capitalised word when the abbreviation stands at the value's start or after a space, “(”, an ampersand, “,”, a quote or “/”, and no dot joins it to the word before it); a vendor's name may be a domain alone whose name is its CPE vendor name, or that CPE vendor name followed by organisation words such as “Foundation”), an e-mail address or a telephone number in a shape the rule reads, or a credit cue on a closed list (“reported by”, “thanks to”, “h/t” and others), or, for a part of a CPE name, anything outside the CPE 2.2 grammar. A name that fails is replaced by its CPE name's part, a CPE name with a part that fails is not shown, a record with a vendor or a product no name of which passes is not shown at all, and products shown otherwise than IPA published them are labelled so. The record's CPE vendor and CPE product names are shown as IPA's structured product data names them when they pass that check, even where one is a person's name, and a name read from IPA's free text is never shown. A reference is shown as its address only, and only when it is an authority's address on a closed list (cve.org, nvd.nist.gov, jvn.jp, ipa.go.jp and others) in one of that authority's fixed forms, whose only free part is an identifier, a number or a word of the record's own product data; every other address is left out. This was measured on IPA's feeds with every person's name replaced by an invented one, and on four of IPA's year feeds held out of the build (counts only)." + " " +
   "A withheld description is absent and summary carries the derived text (description_withheld true), and a served description of which no main statement is served (only list lines, CVE lines or auxiliary sentences) carries the summary beside it; a withheld title is the derived one (title_withheld). description_excerpted and title_excerpted say whether the field differs from IPA's in any way.";
 const AUTHORITY_RECORDS_FIELD =
-  `A national vulnerability authority's own records of the CVE, each with authority and authority_name: JVN iPedia's (authority jvn_ipedia): id (JVNDB-), url, title, description, summary, description_excerpted, title_excerpted, description_withheld, title_withheld, products, cvss, references (each its url ALONE: IPA's source label, free-text id and title are never served), issued_at and modified_at. ${JVN_IPEDIA_NOTE} language is en and translated false; provenance.fields names each field's derivation (agency_published, agency_published_excerpt, agency_published_transformed, agency_products_transformed, derived_from_agency_record, derived_by_echelongraph). It is the authority's text, not EchelonGraph's claim. Absent where no authority's record of the CVE is held, while EchelonGraph does not display the authority's data, and from an API older than the field.`;
+  `A national vulnerability authority's own records of the CVE, each with authority and authority_name: JVN iPedia's (authority jvn_ipedia): id (JVNDB-), url (the record on jvndb.jvn.jp), echelongraph_url (https://echelongraph.io/pulse/vendor-advisories/jvn/<JVNDB id>: echelongraph_url is EchelonGraph's own page of the record, beside IPA's url, which only answers for a record naming at least one CVE, and shows the record as this key does), title, description, summary, description_excerpted, title_excerpted, description_withheld, title_withheld, products, cvss, references (each its url ALONE: IPA's source label, free-text id and title are never served), issued_at and modified_at. ${JVN_IPEDIA_NOTE} language is en and translated false; provenance.fields names each field's derivation (agency_published, agency_published_excerpt, agency_published_transformed, agency_products_transformed, derived_from_agency_record, derived_by_echelongraph). It is the authority's text, not EchelonGraph's claim. Absent where no authority's record of the CVE is held, while EchelonGraph does not display the authority's data, and from an API older than the field.`;
+// #3501: TWCERT/CC's TVN records of the CVE, as GET /cves/:id serves them (core-backend
+// cve/apacadv/tvn read.go): each record's identifiers and structured values alone (no title,
+// vendor, Affected Products, description, solution or link from TWCERT/CC's page: the #3501
+// session decisions of 2026-11-29), as published, in the language of the page they were read
+// from, never translated, the Credit field's names masked (TVN_MASKING is core-backend
+// tvn.MaskStatement, word for word). Relayed, never read here.
+const TVN_MASKING =
+  "EchelonGraph shows and stores of a TWCERT/CC TVN record only its TVN ID, its CVE IDs, its CVSS scores, severities and vectors, its Public Date, the date its page shows and its Credit field, each as TWCERT/CC published it, not translated, and the language its page was served in, with a link to the record's own page on TWCERT/CC's site, where its full advisory is. No other text of TWCERT/CC's is shown or stored, its title, its vendor, its Affected Products, its Description and its Solution among it, nor is any link its page lists: a reporter's name could stand in any of that text, and EchelonGraph does not search it for names. Of the record's title as TWCERT/CC's list shows it EchelonGraph keeps only a hash, to see when it changes. The one change to TWCERT/CC's text is to the Credit field, which names a record's reporters: at TWCERT/CC's request their personal names are masked, and organisations' names are shown as published only when they are on EchelonGraph's reviewed list of organisations. In it only white space and punctuation separate words: every other character, a symbol or a number of any kind among them, is part of a word. A word in it is shown as published only when it is a CVE ID, an \"@\" that is not part of a handle, one of the words \"and\", \"from\", \"of\", \"at\", \"the\", \"with\", \"for\", \"via\", \"by\", \"in\", \"on\", \"behalf\" and \"working\" written in lower case with a word that is not one of them before it and after it on its line, or part of the name of an organisation on that list, written out in full as listed (in Latin letters in any case, in Chinese characters exactly). Every other word is shown as its first character followed by ***, an organisation's name that is not on the list included (a name is added to the list only after review, never by the mask), and a handle keeps its @. Two masked words with only white space between them, a line break included, are shown as one masked word when, on each side of the space, the word is of a single character or the character beside the space is in Chinese characters, kana or Hangul, and so are two masked words of a single character with white space or punctuation but no bracket between them. An e-mail address written with @ or (at), a web address that begins with a scheme such as https:// or with www., or a telephone number of seven or more digits of any script in it is removed, read across its line breaks: a line break may stand after an e-mail address's @ or (at), beside its host's full stops and between a telephone number's digits, never before its @ or (at), and ends a web address. An e-mail address's name stops at white space, a bracket, a quote, a comma, a semicolon, a colon, a slash and a Chinese character, kana or Hangul, and a word an address takes with it is removed with it, never shown. A record whose page cannot be read into these values (among other reasons, a field EchelonGraph does not know, a CVSS field or a date it cannot read whole, or markup other than text in a field it reads) is shown as its TVN ID, its CVE IDs and the link to its page only.";
+const TVN_RECORDS_FIELD =
+  `TWCERT/CC's Taiwan Vulnerability Notes (TVN) that name the CVE, each with authority twcert_tvn, authority_name, id (TVN-), url (the record's own page on www.twcert.org.tw, where TWCERT/CC's full advisory is: the one link of TWCERT/CC's served), echelongraph_url (https://echelongraph.io/pulse/vendor-advisories/twcert/<TVN id>: echelongraph_url is EchelonGraph's own page of the record, beside TWCERT/CC's url, which only answers for a record naming at least one CVE), language (en or zh-Hant: the language of the page the values were read from), translated (false), and the record's identifiers and structured values alone: cve_ids, cvss (each { cve_id, score, severity, version, vector }, cve_id set on a record of several CVEs), public_date and page_date (YYYY-MM-DD), and credit (the Credit field, masked; credit_masked true when the record has one). No title, vendor, Affected Products, description, solution or link taken from TWCERT/CC's page is served; the CVE's own vendor, product and description are CVE.org's. record_read is false when what is shown is the record's list row (its page not read yet, not readable into its values, or not read in the last seven days): then only id, cve_ids and url are set. masking, revision and revised_at (a re-read page whose fields differed replaces what is shown), page_read_at, read_at (when what is shown was read from TWCERT/CC: the record's page, or the list), first_seen_at and attribution, Source: TWCERT/CC TVN. Only what was read from TWCERT/CC in the last seven days is shown. ${TVN_MASKING} It is TWCERT/CC's data, not EchelonGraph's claim. Absent where EchelonGraph shows no TVN record of the CVE (none is held, or the one held is not shown: its page answered 404 or 410 on three requests running, or neither its page nor its list row was read from TWCERT/CC in the last seven days), while EchelonGraph does not display TWCERT/CC's data, and from an API older than the field.`;
 const STATED_AFFECTED_FIELD =
   "Products and versions as an authority's record states them (provenance_class stated_by_jvn_ipedia, stated_by, source_record_id, range_state parsed, unparsed or not_stated, rendered), each with attribution and echelongraph_assertion false: the authority's statement, never matched against an inventory and not EchelonGraph's finding. Absent where none is held, while EchelonGraph does not display the authority's data, and from an API older than the field.";
 // The sources an alias names (core-backend vulnalias): a source the API adds later is admitted,
 // never a failed call, as patch_evidence's labels are.
-const ALIAS_SOURCES = ["enisa_euvd", "github", "osv", "jvn_ipedia"] as const;
+const ALIAS_SOURCES = ["enisa_euvd", "github", "osv", "jvn_ipedia", "twcert_tvn"] as const;
 const aliasSource = z.union([z.enum(ALIAS_SOURCES), z.string()]);
 const resolvedFrom = z.looseObject({
   id: opt(z.string()),
   namespace: opt(z.string()),
-  source: opt(z.union([z.enum([...ALIAS_SOURCES, "gcve_gna0"]), z.string()])),
+  source: opt(z.union([z.enum([...ALIAS_SOURCES, "gcve_gna0", "jpcert-alerts"]), z.string()])),
   attribution: opt(z.string()),
+  ...AUTHORITY_RESOLVED_FROM_FIELDS, // #3793: a JPCERT/CC alert's title, link and credit
 });
 // #3190, #3391: the record's affected ranges, as its CNA and CISA-ADP write them (core-backend cna_record.go
 // AffectedRange); #3391 added each entry's changes and the caps' flags. Relayed, never read here. One schema for
@@ -3255,7 +3309,7 @@ const SEARCH_AFFECTED_RANGES_FIELD =
   "Never on a search row: EchelonGraph's API serves a CVE record's affected ranges only on the lookup of that one CVE, so a search row without them says nothing of the record's ranges. Named here because a search row shares the one-CVE record's schema.";
 const CVERecord = z.looseObject({
   cve_id: opt(z.string()),
-  resolved_from: opt(resolvedFrom).describe(RESOLVED_FROM_FIELD),
+  resolved_from: opt(resolvedFrom).describe(`${RESOLVED_FROM_FIELD} ${JPCERT_RESOLVED_FROM}`),
   aliases: opt(
     z.array(
       z.looseObject({
@@ -3281,31 +3335,8 @@ const CVERecord = z.looseObject({
       attribution: opt(z.string()),
     }),
   ).describe(EU_KEV_FIELD),
-  authority_records: opt(
-    z.array(
-      z.looseObject({
-        authority: opt(z.string()),
-        authority_name: opt(z.string()),
-        id: opt(z.string()),
-        url: opt(z.string()),
-        title: opt(z.string()),
-        description: opt(z.string()),
-        // summary is the text EchelonGraph derived from the record's
-        // structured fields, in a withheld description's place, or beside a
-        // served one of which no main statement is served.
-        summary: opt(z.string()),
-        description_excerpted: opt(z.boolean()),
-        title_excerpted: opt(z.boolean()),
-        description_withheld: opt(z.boolean()),
-        title_withheld: opt(z.boolean()),
-        language: opt(z.string()),
-        translated: opt(z.boolean()),
-        issued_at: opt(z.string()),
-        modified_at: opt(z.string()),
-        attribution: opt(z.string()),
-      }),
-    ),
-  ).describe(AUTHORITY_RECORDS_FIELD),
+  // #3878: the record's shape is src/authorityRecords.ts's JVN_RECORD (get_vendor_advisory's record page reads it too).
+  authority_records: opt(z.array(JVN_RECORD)).describe(AUTHORITY_RECORDS_FIELD),
   stated_affected: opt(
     z.array(
       z.looseObject({
@@ -3319,6 +3350,12 @@ const CVERecord = z.looseObject({
       }),
     ),
   ).describe(STATED_AFFECTED_FIELD),
+  // #3878: the record's shape is src/authorityRecords.ts's TVN_RECORD (get_vendor_advisory's record page reads it too).
+  tvn_records: opt(z.array(TVN_RECORD)).describe(TVN_RECORDS_FIELD),
+  // #3793, #3801, #3500: src/authorityRecords.ts.
+  jpcert_records: JPCERT_RECORDS,
+  cert_at_records: CERT_AT_RECORDS,
+  kisa_knvd_records: KNVD_RECORDS,
   description: opt(z.string()),
   severity: opt(z.string()),
   cvss_v3_score: opt(z.number()),
@@ -3708,10 +3745,12 @@ const CVE_ID_ARG = z.string().describe("a CVE ID, e.g. CVE-2023-44487");
 // #3496: a JVNDB id is accepted only while EchelonGraph displays JVN iPedia's data (core-backend
 // vuln_ids.go resolveID answers 404 ALIAS_NOT_FOUND for one while JVN_DISPLAY_ENABLED is off).
 const JVNDB_ARG = "A JVN iPedia ID (JVNDB-2026-000172) is accepted only while EchelonGraph displays JVN iPedia's data.";
+// #3501: a TVN id likewise, while EchelonGraph displays TWCERT/CC's TVN data.
+const TVN_ARG = "A TWCERT/CC TVN ID (TVN-202611010) is accepted only while EchelonGraph displays TWCERT/CC's TVN data.";
 const VULN_ID_ARG = z
   .string()
   .describe(
-    `a CVE ID, e.g. CVE-2023-44487, or an ENISA EUVD (EUVD-2026-90503), GCVE-0 (GCVE-0-2024-3094), GitHub GHSA or OSV (PYSEC-, GO-, RUSTSEC-, GSD-, MAL-) ID. ${ID_RESOLUTION} ${OSV_RESOLUTION} ${JVNDB_ARG}`,
+    `a CVE ID, e.g. CVE-2023-44487, or an ENISA EUVD (EUVD-2026-90503), GCVE-0 (GCVE-0-2024-3094), GitHub GHSA or OSV (PYSEC-, GO-, RUSTSEC-, GSD-, MAL-) ID. ${ID_RESOLUTION} ${OSV_RESOLUTION} ${JVNDB_ARG} ${TVN_ARG} ${JPCERT_ARG}`,
   );
 
 // What each description says about its structured result, naming only fields its schema holds.

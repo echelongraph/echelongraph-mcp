@@ -582,6 +582,8 @@ describe("#2948: apiRoute, upstreamSeverity and networkFailureClass", () => {
     // #2948's review: output_schema is a fault of this server, not of the API: never WARNING, so never the upstream alert's.
     assert.equal(P.upstreamSeverity("output_schema", null, "(none)"), "ERROR");
     assert.equal(P.upstreamSeverity("http", 400, "/api/v1/public/cves/"), "INFO");
+    // #3878 review: an identifier naming more than one CVE (ALIAS_AMBIGUOUS) is the API's answer about the input.
+    assert.equal(P.upstreamSeverity("http", 300, "/api/v1/public/cves/:id"), "INFO");
     assert.equal(P.upstreamSeverity("http", 404, "/api/v1/public/cves/:id"), "INFO");
     assert.equal(P.upstreamSeverity("http", 404, "/api/v1/public/vendor-advisories/:vendor/:advisory_id"), "INFO");
     for (const [cls, status, route] of [

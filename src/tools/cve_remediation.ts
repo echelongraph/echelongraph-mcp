@@ -44,6 +44,7 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import { ANNOTATIONS, CVE_ID, SHOWN_BASE, api, badInput, checked, crashed, envelopeSchema, failed, failure, field, NOT_A_FINDING, okHead, opt, strAt, succeeded, type ToolResult } from "../index.js";
 import { answering, FULL_ARG, TEXT_BUDGET_DESCRIPTION, type DataCut, type RowKeep, type TextCut } from "../textBudget.js";
 import { fixStatusSchema } from "../fixStatus.js";
+import { ROW_ECHELONGRAPH_URL_FIELD, withOurPage } from "../authorityRecords.js";
 import { blankUnreadableDisputes, clipDisputeNote, disputeNote, fixedInDisputeSchema, isDispute, isUnreadDispute, unreadDisputesSentence, versionEvidenceSchema } from "../fixedInDispute.js";
 import { MATCH_HEADERS } from "./check_affected.js";
 import { ONE_PACKAGE_RULE, packagesListedTwice } from "./packageRecords.js";
@@ -104,6 +105,7 @@ function schemas() {
     vendor: opt(z.string()).describe(VENDOR_LICENCE_FIELD),
     vendor_display_name: opt(z.string()),
     vendor_advisory_id: opt(z.string()),
+    echelongraph_url: opt(z.string()).describe(ROW_ECHELONGRAPH_URL_FIELD),
     vendor_published_at: opt(z.string()),
     withdrawn: opt(z.boolean()),
     remediation_state: opt(State).describe(
@@ -561,6 +563,9 @@ export async function cveRemediation(args: CveRemediationArgs): Promise<ToolResu
     const r = await api(path, headers ? { headers } : undefined);
     if (!r.ok) return failed(TOOL, r);
     const d = r.data;
+    // The founder's bar (#3878): each vendor advisory row carries EchelonGraph's own page of it.
+    const rows = arr(field(d, "vendor_remediations"));
+    if (rows) (d as Record<string, unknown>).vendor_remediations = rows.map(withOurPage);
     const unreadDisputes = blankUnreadableDisputes(d);
     const state = strAt(d, "state");
     if (state !== "assessed" && state !== "not_assessed") {

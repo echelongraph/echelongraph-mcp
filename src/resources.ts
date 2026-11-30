@@ -159,7 +159,7 @@ export async function readSources(kit: ResourceKit): Promise<Record<string, unkn
     read_at: new Date().toISOString(),
     sources: [nvd, cisa],
     not_reported: [
-      "No public endpoint this server reads reports a poll cadence or a last poll time for the MITRE-CNA pre-NVD records, EPSS, GitHub GHSA, the OSV.dev advisory records, the vendor-advisory feeds, or the exposure radars' sources; this resource states none for them.",
+      "No public endpoint this server reads reports a poll cadence or a last poll time for the MITRE-CNA pre-NVD records, EPSS, GitHub GHSA, the OSV.dev advisory records, ENISA's EUVD and EU KEV (shown only while EchelonGraph displays ENISA's data), the national authorities' records (JVN iPedia, TWCERT/CC TVN, JPCERT/CC, CERT.at and KISA KNVD, each shown only while EchelonGraph displays that authority's data), the vendor-advisory feeds, or the exposure radars' sources; this resource states none for them.",
       "exposure_radar's freshness gives each radar's last_run_at, its last completed check, where the API serves one.",
     ],
   };
