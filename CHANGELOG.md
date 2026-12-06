@@ -6,6 +6,28 @@ with a provenance attestation by the release workflow of
 [github.com/echelongraph/echelongraph-mcp](https://github.com/echelongraph/echelongraph-mcp),
 from the commit tagged `v<version>`.
 
+## 3.2.10 — 2026-12-06
+
+The Docker images only: no tool, schema, text or behaviour changes from 3.2.9.
+
+- **The images take Alpine's patched packages.** The hosted endpoint's image of 3.2.9 was refused by
+  the release's vulnerability scan (#3018). Its Alpine 3.24 base carried 7 HIGH vulnerabilities whose
+  fixes postdate every node:22 Alpine 3.24 image published so far:
+  - busybox, busybox-binsh and ssl_client: CVE-2026-140044, fixed in 1.37.0-r32;
+  - libcrypto3 and libssl3: CVE-2026-107494, fixed in 3.5.10-r0, and CVE-2026-124709, fixed in
+    3.5.9-r2.
+
+  Both runtime stages (`Dockerfile`, the stdio image the Docker MCP Catalog builds, and
+  `Dockerfile.http`, the hosted endpoint's) now run `apk upgrade --no-cache` before switching to the
+  unprivileged user. The base moves to `node:22.23.5-alpine3.24@sha256:1314fb30ec37…`, still pinned
+  by digest. `test/dockerfile-base.test.mjs` holds the step in both files, with controls.
+- **The stdio image drops the base's npm, npx and corepack**, as the hosted image has done since
+  3.1.x (#3345). Its entrypoint runs node on `dist/index.js` and nothing runs them, yet they carried
+  all 33 of the image's fixable HIGH or CRITICAL findings (tar, brace-expansion, cross-spawn, pacote,
+  ip-address, picomatch, sigstore).
+- **The npm package is unchanged in content.** It carries neither Dockerfile, so `npx -y
+  echelongraph-mcp` gets the same server as 3.2.9 under a new version number.
+
 ## 3.2.9 — 2026-12-06
 
 A sixth national authority in `get_cve`: the security advisories (보안권고문) of NCSC (Korea), Korea's National

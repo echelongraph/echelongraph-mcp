@@ -185,3 +185,47 @@ describe("#3345: Dockerfile.http's runtime stage carries no npm, npx or corepack
     assert.deepEqual(runtimeNpmProblems(src.replace("ENV NODE_ENV=production", "ENV NODE_ENV=production\nLABEL org.opencontainers.image.source=https://www.npmjs.com/package/echelongraph-mcp")), []);
   });
 });
+
+// 2026-12-06 (#3018): even the newest node:22-alpine3.24 base carried 7 fixed HIGHs (busybox,
+// busybox-binsh, ssl_client: CVE-2026-140044; libcrypto3, libssl3: CVE-2026-107494, CVE-2026-124709)
+// because Alpine's fixes postdate it, and the Trivy gate refused 3.2.9's hosted image. Both runtime
+// stages now take Alpine's patched packages at build time. A later base move must not drop the step.
+export function runtimeUpgradeProblems(src) {
+  const ins = instructions(src);
+  const last = Math.max(...ins.map((x) => x.stage));
+  const stage = ins.filter((x) => x.stage === last);
+  const up = stage.findIndex((x) => x.kw === "RUN" && /\bapk\s+upgrade\b/.test(x.args) && /--no-cache\b/.test(x.args));
+  if (up === -1) return ["the runtime stage runs no `apk upgrade --no-cache`"];
+  const user = stage.findIndex((x) => x.kw === "USER");
+  if (user !== -1 && user < up) return [`the runtime stage's apk upgrade (line ${stage[up].line}) runs after USER (line ${stage[user].line}), where it cannot write`];
+  return [];
+}
+
+describe("#3018: both runtime stages take Alpine's patched packages (apk upgrade --no-cache before USER)", { skip }, () => {
+  it("Dockerfile.http's and Dockerfile's last stages each run apk upgrade --no-cache before USER", () => {
+    assert.deepEqual(runtimeUpgradeProblems(fs.readFileSync(HTTP, "utf8")), []);
+    assert.deepEqual(runtimeUpgradeProblems(fs.readFileSync(STDIO, "utf8")), []);
+  });
+
+  // 3.2.10: the stdio image (the Docker MCP Catalog's) also drops the base's npm, npx and corepack,
+  // which carried all 33 of its fixable HIGH/CRITICAL findings; #3345's check, applied to Dockerfile.
+  it("Dockerfile's runtime stage, like Dockerfile.http's, carries no npm, npx or corepack", () => {
+    assert.deepEqual(runtimeNpmProblems(fs.readFileSync(STDIO, "utf8")), []);
+    const src = fs.readFileSync(STDIO, "utf8");
+    assert.ok(runtimeNpmProblems(src.replace(" /usr/local/bin/npx", "")).some((p) => p.includes("removes none or not all")), "control: a path left out is not refused");
+  });
+
+  it("control: the step removed, without --no-cache, only in the build stage, or after USER is each refused", () => {
+    for (const file of [HTTP, STDIO]) {
+      const src = fs.readFileSync(file, "utf8");
+      assert.ok(/^RUN apk upgrade --no-cache$/m.test(src), `control: ${path.basename(file)} has no plain 'RUN apk upgrade --no-cache' line`);
+      const without = src.replace(/^RUN apk upgrade --no-cache\n/m, "");
+      assert.deepEqual(runtimeUpgradeProblems(without), ["the runtime stage runs no `apk upgrade --no-cache`"]);
+      assert.deepEqual(runtimeUpgradeProblems(src.replace(/^RUN apk upgrade --no-cache$/m, "RUN apk upgrade")), ["the runtime stage runs no `apk upgrade --no-cache`"]);
+      const buildOnly = without.replace(/^(FROM [^\n]*AS build)$/m, "$1\nRUN apk upgrade --no-cache");
+      assert.deepEqual(runtimeUpgradeProblems(buildOnly), ["the runtime stage runs no `apk upgrade --no-cache`"]);
+      const late = without.replace(/^(USER [^\n]*)$/m, "$1\nRUN apk upgrade --no-cache");
+      assert.ok(runtimeUpgradeProblems(late).some((p) => p.includes("after USER")), runtimeUpgradeProblems(late).join("; "));
+    }
+  });
+});

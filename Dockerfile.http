@@ -9,24 +9,32 @@
 #
 # The lockfile is the source of the dependency set (npm ci), as for the npm release.
 #
-# Base: node 22.23.4 on Alpine 3.24 (node:22-alpine3.24 at 2026-11-07), pinned by its multi-platform
-# index digest (#3018), the base mcp-server/Dockerfile pins. It moved from 22.23.3 on 2026-11-07: that
-# base's musl and zlib carried fixed HIGHs (CVE-2026-107891, CVE-2026-85091) and Trivy refused it. Until
+# Base: node 22.23.5 on Alpine 3.24 (node:22.23.5-alpine3.24, published 2026-11-12), pinned by its
+# multi-platform index digest (#3018), the base mcp-server/Dockerfile pins. It moved from 22.23.4 on
+# 2026-12-06. Even the newest base still carried 7 fixed HIGHs (busybox, busybox-binsh and ssl_client:
+# CVE-2026-140044, fixed in 1.37.0-r32; libcrypto3 and libssl3: CVE-2026-107494 and CVE-2026-124709,
+# fixed in 3.5.10-r0), because Alpine's fixes postdate it. So the runtime stage runs
+# `apk upgrade --no-cache` first, taking Alpine 3.24's patched packages at build time.
+# test/dockerfile-base.test.mjs holds that step in both files. Earlier: it moved from 22.23.3 on
+# 2026-11-07, when that base's musl and zlib carried fixed HIGHs (CVE-2026-107891, CVE-2026-85091)
+# and Trivy refused it. Until
 # 2026-10-18 this file named the moving tag node:22-alpine with no digest. A moving tag let two deploys of one
 # commit ship different base images with no record of the difference. Written on each FROM line,
 # not as an ARG, so no --build-arg can swap it. To move it, resolve the new tag's index digest and
 # change both FROM lines here and NODE_IMAGE in Dockerfile together (a base with a fixed HIGH or
 # CRITICAL is what deploy-all.sh's Trivy scan refuses, #3018); test/dockerfile-base.test.mjs holds
 # the two files to one pinned base.
-FROM node:22.23.4-alpine3.24@sha256:0e1754758c2df4cfa3e68d59e2e1b7374bb7fd9ea6328eaaacf15cc934af8202 AS build
+FROM node:22.23.5-alpine3.24@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a AS build
 WORKDIR /app
 COPY package.json package-lock.json tsconfig.json ./
 RUN npm ci --ignore-scripts
 COPY src ./src
 RUN npm run build && npm prune --omit=dev
 
-FROM node:22.23.4-alpine3.24@sha256:0e1754758c2df4cfa3e68d59e2e1b7374bb7fd9ea6328eaaacf15cc934af8202
+FROM node:22.23.5-alpine3.24@sha256:1314fb30ec37592d5845e5a160d522c0e680972aa534549940b8d73bde88481a
 ENV NODE_ENV=production
+# Alpine 3.24's security fixes that postdate the pinned base (see the header; #3018's scan).
+RUN apk upgrade --no-cache
 # #3345: the base image's own npm, npx and corepack leave the runtime stage. Nothing here runs them:
 # the CMD below is node on dist/http.js, Cloud Run's probe is an HTTP GET of /health
 # (deploy-all.sh), and the dependencies were installed and pruned in the build stage. The npm the
