@@ -257,9 +257,35 @@ item of the first answer EchelonGraph read, `first_seen_backlog` true):
   with `via`, the organisation the credit names as its coordinator, as KISA published it, only when it
   is on EchelonGraph's list of coordinators (else `via_withheld` true).
 
-`get_vendor_advisory` reads that page too: with `vendor` `jpcert`, `cert-at`, `knvd`, `twcert` or `jvn` and
-`advisory_id` the record's id (for `twcert`, a TVN id; for `jvn`, a JVNDB id), its `data.authority_record` is
-the record exactly as the key above, `tvn_records` or (for JVN iPedia) `authority_records` serves it; for `twcert`, `data.authority_records` holds every TVN
+Since 3.2.9 (#4054), a fourth: `ncsc_kr_records`, the security advisories (보안권고문) of NCSC (Korea),
+Korea's National Cyber Security Center (not the UK's or the Netherlands' NCSC), each credited "Source:
+National Cyber Security Center (NCSC)" with a link to the original advisory on www.ncsc.go.kr (an
+advisory without it is never served), with `echelongraph_url`, EchelonGraph's own page of the advisory
+(`https://echelongraph.io/pulse/vendor-advisories/ncsc-kr/<id>`, the id the advisory's board id,
+BBSCTT00223476). NCSC allows its advisories for non-commercial purposes only, with the source cited and
+no derivative works: EchelonGraph serves them on its free public surfaces only, and `title` and `text`
+are NCSC's Korean (`language` `ko`) as NCSC published it, as plain text (its formatting and its links'
+targets are not reproduced), WHOLE, its line breaks and non-breaking spaces kept, never shortened,
+masked, summarised or translated, not changed, or null where withheld (`title_withheld`;
+`text_withheld` with `text_withheld_reason`: `image` when the text is or includes an image, `table`
+when it includes a table, `markup` when it includes other markup, `gate` when EchelonGraph's gate does
+not pass it: it holds a word EchelonGraph's closed vocabulary does not know, which could be a person's
+name, or something else the gate does not pass; `empty` when NCSC published no text in the advisory's
+body). `published_on` is NCSC's date, a day: no time of day is served. `cve_ids` are the CVEs it
+names, and `attachments` its files' names, extensions and sizes (the files are not copied: they are on
+NCSC's website). `conditions` is NCSC's conditions for its materials, word for word: "For
+non-commercial purposes only; Cite the source; No derivative works (modifications) allowed" (absent
+from an API older than the field). This server relays each NCSC-KR record whole or not at all: past
+30,000 characters, the first text block keeps each record exactly as the API sent it while it fits,
+in order, and leaves out whole only one that does not, naming it in the note; it never shortens a
+string of one, and the structured cut never shortens a string. `get_vendor_advisory`'s note names an
+NCSC (Korea) advisory by its attribution and link, never by NCSC's title (a note's sentences fold its
+non-breaking spaces): the title is whole in `data.authority_record`.
+
+`get_vendor_advisory` reads that page too: with `vendor` `jpcert`, `cert-at`, `knvd`, `twcert`, `jvn` or `ncsc-kr` and
+`advisory_id` the record's id (for `twcert`, a TVN id; for `jvn`, a JVNDB id; for `ncsc-kr`, a board id such as
+BBSCTT00223476), its `data.authority_record` is
+the record exactly as the key above, `tvn_records`, (for JVN iPedia) `authority_records` or `ncsc_kr_records` serves it; for `twcert`, `data.authority_records` holds every TVN
 record served under the id that names at least one CVE EchelonGraph holds that is not rejected (TWCERT/CC has used a TVN id for more than one record), `authority_record`
 the first, and the note gives EchelonGraph's count of them, never one of TWCERT/CC's. It is a national authority's record, not a vendor advisory: the answer's `method` says so,
 its note names the authority's credit, the original `url` and `echelongraph_url`, and

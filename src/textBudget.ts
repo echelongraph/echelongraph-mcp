@@ -202,7 +202,10 @@ const clipString = (s: string, n: number): string => {
 // What a cut left out, clipped and capped, for the sentence that says so. The structured cut's
 // thinning (thinned, below) says nothing of it and passes none (3.0.2: through 3.0.1 each entry it
 // thinned filled a Set of its own, discarded).
-type CutStats = { left: Set<string>; clipped: number; capped: number };
+// whole (#4054): each list (or key) whose NCSC (Korea) records step 4 left out whole, by its path, with how many it
+// held, how many it keeps and the ids of those it left out; wholeLeft, those records, in the answer's order (the
+// candidates step 4 then keeps whole while they fit).
+type CutStats = { left: Set<string>; clipped: number; capped: number; whole?: Map<string, { total: number; kept: number; out: string[] }>; wholeLeft?: unknown[] };
 function cutValue(v: unknown, clip: number, cap: number, s?: CutStats): unknown {
   if (typeof v === "string") {
     if (v.length <= clip) return v;
@@ -250,24 +253,78 @@ function cutRow(row: Record<string, unknown>, keep: RowKeep, level: TextCutLevel
   }
   return out;
 }
+// #4054: NCSC (Korea)'s records are relayed WHOLE or not at all (NCSC's permission of 2026-12-05: "No derivative works
+// (modifications) allowed"; core-backend serves their title and text whole or null). An NCSC-KR record is any object
+// in get_cve's ncsc_kr_records, and any object whose authority is "ncsc-kr" (get_vendor_advisory's authority_record of
+// vendor ncsc-kr): step 4 keeps such a record exactly as the API sent it, or leaves it out of the text whole, and the
+// note says so; it never shortens a string of one ("…" inside NCSC's text) nor caps a list inside one. The structured
+// cut (cutData) shortens no string anywhere, and leaves a list's entries out whole. test/authority-records.test.mjs
+// holds both, with controls.
+export const NCSC_KR_RECORDS_PATH = "ncsc_kr_records[]";
+export function wholeOrNothing(path: string, v: unknown): boolean {
+  return isPlainObject(v) && (path === NCSC_KR_RECORDS_PATH || v.authority === "ncsc-kr");
+}
+// Whether step 4's cut at n entries and clip characters would change v at all: a list in it longer than n, or a string
+// longer than clip.
+function cutChanges(v: unknown, n: number, clip: number): boolean {
+  if (typeof v === "string") return v.length > clip;
+  if (Array.isArray(v)) return v.length > n || v.some((x) => cutChanges(x, n, clip));
+  if (isPlainObject(v)) return Object.values(v).some((x) => cutChanges(x, n, clip));
+  return false;
+}
+const LEFT_WHOLE: unique symbol = Symbol("an NCSC-KR record left out whole");
+const KEEP_NONE: ReadonlySet<unknown> = new Set();
+// An NCSC-KR record's id, for the note that names those left out.
+const recordId = (v: unknown): string => (isPlainObject(v) && typeof v.id === "string" && v.id ? v.id : "a record");
 // Step 4: every list to its first n entries (and, with clip, every string to its first clip
-// characters), recording the longest list cut at each path. #3273's review: the longest in the
+// characters), recording the longest list cut at each path. An NCSC-KR record (wholeOrNothing) is kept
+// unchanged or left out whole (LEFT_WHOLE: out of its list, or its key out of its object), and s.whole records it.
+// #4054's review: a record the level would change (a string of it past clip, a list of it past n), or one past n in a
+// list of NCSC-KR records (never capped at n: each is whole or out), is left out here and listed in s.wholeLeft, unless
+// `keep` holds it: dataText then keeps each of those whole, in order, while the text still fits. Through the first
+// build of 3.2.9 every such record left as soon as strings were clipped, room or not. #3273's review: the longest in the
 // whole answer, the lists in the entries the cap leaves out included (longestPast). Through 3.1.1
 // only the entries kept were read, so production's CVE-2021-44228 (2026-10-25), whose longest
 // cpe_configurations[].nodes[].cpeMatch is 154 entries in its 16th configuration, read "(63) ...
 // each named with its full length" at 8 kept, in the cve:// resource's note and truncated.
-function capAll(v: unknown, n: number, clip: number, caps: Map<string, number>, s: CutStats, path: string): unknown {
+function capAll(v: unknown, n: number, clip: number, caps: Map<string, number>, s: CutStats, path: string, keep: ReadonlySet<unknown> = KEEP_NONE): unknown {
+  const leftWhole = (x: unknown): typeof LEFT_WHOLE => {
+    (s.wholeLeft ??= []).push(x);
+    return LEFT_WHOLE;
+  };
+  if (wholeOrNothing(path, v)) return keep.has(v) || !cutChanges(v, n, clip) ? v : leftWhole(v);
+  const whole = (at: string, total: number, kept: number, out: string[]) => {
+    const w = (s.whole ??= new Map());
+    const was = w.get(at);
+    w.set(at, { total: Math.max(was?.total ?? 0, total), kept: Math.min(was?.kept ?? kept, kept), out: [...(was?.out ?? []), ...out] });
+  };
   if (Array.isArray(v)) {
-    if (v.length > n) caps.set(path, Math.max(caps.get(path) ?? 0, v.length));
-    for (let i = n; i < v.length; i++) longestPast(v[i], n, caps, `${path}[]`);
-    return v.slice(0, n).map((x) => capAll(x, n, clip, caps, s, `${path}[]`));
+    // A list of NCSC-KR records is not capped at n: each entry past it is kept whole or left out whole, as one the
+    // level would change is.
+    const records = v.length > 0 && v.every((x) => wholeOrNothing(`${path}[]`, x));
+    if (!records && v.length > n) caps.set(path, Math.max(caps.get(path) ?? 0, v.length));
+    if (!records) for (let i = n; i < v.length; i++) longestPast(v[i], n, caps, `${path}[]`);
+    const kept = (records ? v : v.slice(0, n)).map((x, i) => (records && i >= n && !keep.has(x) ? leftWhole(x) : capAll(x, n, clip, caps, s, `${path}[]`, keep)));
+    const out = kept.filter((x) => x !== LEFT_WHOLE);
+    if (out.length < kept.length) whole(path, v.length, out.length, v.filter((_, i) => kept[i] === LEFT_WHOLE).map(recordId));
+    return out;
   }
-  if (isPlainObject(v)) return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, capAll(x, n, clip, caps, s, path ? `${path}.${k}` : k)]));
+  if (isPlainObject(v)) {
+    const out: [string, unknown][] = [];
+    for (const [k, x] of Object.entries(v)) {
+      const at = path ? `${path}.${k}` : k;
+      const c = capAll(x, n, clip, caps, s, at, keep);
+      if (c === LEFT_WHOLE) whole(at, 1, 0, [recordId(x)]);
+      else out.push([k, c]);
+    }
+    return Object.fromEntries(out);
+  }
   return cutValue(v, clip, Number.POSITIVE_INFINITY, s);
 }
 // capAll's lengths for an entry the cap leaves out: every list in it longer than n, at its path,
 // building nothing.
 function longestPast(v: unknown, n: number, caps: Map<string, number>, path: string): void {
+  if (wholeOrNothing(path, v)) return; // never cut inside: kept whole or left out whole
   if (Array.isArray(v)) {
     if (v.length > n) caps.set(path, Math.max(caps.get(path) ?? 0, v.length));
     for (const x of v) longestPast(x, n, caps, `${path}[]`);
@@ -605,21 +662,44 @@ export function dataText(data: object, cut?: TextCut, place: CutPlace = FIRST_TE
     if (r) return r;
     base = { ...beside, [cut.rows]: cutRows };
   }
-  // Step 4: lists, then strings.
+  // Step 4: lists, then strings. At the first level that fits, the NCSC-KR records it left out whole (s.wholeLeft)
+  // are kept whole, in the answer's order, each one while the text still fits with it (#4054's review: room there is
+  // is used, and only a record that does not fit is left out).
   let last = { text: all, caps: new Map<string, number>(), s: { left: new Set<string>(), clipped: 0, capped: 0 } as CutStats, n: 0, clip: 0 };
   for (const { n, clip } of CAP_LEVELS) {
-    const caps = new Map<string, number>();
-    const s: CutStats = { left: new Set(), clipped: 0, capped: 0 };
-    last = { text: layout(capAll(base, n, clip, caps, s, "")), caps, s, n, clip };
-    if (last.text.length <= DATA_TEXT_BUDGET) break;
+    const keep = new Set<unknown>();
+    const at = () => {
+      const caps = new Map<string, number>();
+      const s: CutStats = { left: new Set(), clipped: 0, capped: 0 };
+      return { text: layout(capAll(base, n, clip, caps, s, "", keep)), caps, s, n, clip };
+    };
+    last = at();
+    if (last.text.length > DATA_TEXT_BUDGET) continue;
+    for (const r of [...(last.s.wholeLeft ?? [])]) {
+      // It cannot fit if its own JSON is longer than the room left.
+      if (JSON.stringify(r).length > DATA_TEXT_BUDGET - last.text.length) continue;
+      keep.add(r);
+      const tried = at();
+      if (tried.text.length <= DATA_TEXT_BUDGET) last = tried;
+      else keep.delete(r);
+    }
+    break;
   }
   const named = [...last.caps].slice(0, 8).map(([p, len]) => `${p || "the answer"} (${len})`);
   const more = last.caps.size > 8 ? `, and ${last.caps.size - 8} more` : "";
   const lists = last.caps.size ? `Every list in it keeps at most its first ${last.n} ${last.n === 1 ? "entry" : "entries"}: ${listed(named)}${more}, each named with its full length.` : "";
   const strings = last.s.clipped ? `Every string in it longer than ${last.clip} characters keeps its first ${last.clip}, ending in "…".` : "";
-  const said = say(rowsSaid, ...sidesSaid, lists, strings, cut?.whole);
-  if (last.caps.size === 0) return { text: last.text, said };
-  return { text: last.text, said, capped: Object.fromEntries([...last.caps].map(([p, len]) => [p || "the answer", { total: len, returned: Math.min(last.n, len) }])) };
+  // #4054: NCSC (Korea)'s records left out whole, never cut (wholeOrNothing).
+  const wholes = [...(last.s.whole ?? new Map<string, { total: number; kept: number; out: string[] }>())];
+  const out = wholes.reduce((t, [, w]) => t + (w.total - w.kept), 0);
+  const ncscKr = wholes.length
+    ? `NCSC (Korea)'s records are kept whole or left out whole, never cut, since NCSC's text is relayed whole or not at all: ${listed(wholes.map(([p, w]) => `${p || "the answer"} keeps ${w.kept} of its ${w.total} (${w.out.join(", ")} ${w.out.length === 1 ? "does" : "do"} not fit whole)`))}; the answer whole (structuredContent.data with full: true) holds ${out === 1 ? "the one" : `the ${out}`} left out.`
+    : "";
+  const said = say(rowsSaid, ...sidesSaid, lists, strings, ncscKr, cut?.whole);
+  if (last.caps.size === 0 && wholes.length === 0) return { text: last.text, said };
+  const capped: Capped = Object.fromEntries([...last.caps].map(([p, len]) => [p || "the answer", { total: len, returned: Math.min(last.n, len) }]));
+  for (const [p, w] of wholes) capped[p || "the answer"] = { total: Math.max(w.total, capped[p || "the answer"]?.total ?? 0), returned: w.kept };
+  return { text: last.text, said, capped };
 }
 
 

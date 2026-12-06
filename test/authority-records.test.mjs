@@ -38,6 +38,13 @@
 //    of 210 characters is asked for; CONTROL: one of 221, or a JPCERT/CC id outside its shape, is refused unasked.
 // 12. A JPCERT/CC alert id naming several CVEs (the API's 300, ALIAS_AMBIGUOUS): invalid_input listing the candidates
 //    and the alert's credit, never "Retry later". CONTROL: an alert naming one CVE resolves (4.).
+// 13. NCSC (Korea) (#4054): get_cve relays ncsc_kr_records (1-3, 5, 6 with the others: credited "Source: National Cyber
+//    Security Center (NCSC)", read from ncsckr.Attribution), and get_vendor_advisory reads its record page (7, 11).
+//    NO DERIVATIVE WORKS, THE TEXT BUDGET: past 30,000 characters, the first text block keeps each NCSC-KR record whole,
+//    exactly as sent, or leaves it out whole and says so; it never cuts a string of one (no "…" in NCSC's text), at
+//    every level of the cut, through get_cve, the cve:// resource and get_vendor_advisory. The structured cut never
+//    shortens a string: each record it keeps is the API's, whole. CONTROL: the same text under another key IS cut at
+//    that level, so the cut was reached.
 //
 // Runs against dist/index.js, so build first — `npm test` does.
 import { describe, it, before, after } from "node:test";
@@ -75,6 +82,9 @@ const CERTAT = "Source: CERT.at";
 const KNVD = "Source: KISA KNVD";
 const TVN = "Source: TWCERT/CC TVN";
 const JVN = "Source: JVN iPedia (IPA)";
+const NCSC = "Source: National Cyber Security Center (NCSC)";
+// core-backend ncsckr.Conditions: NCSC's conditions for its materials, word for word.
+const NCSC_CONDITIONS = "For non-commercial purposes only; Cite the source; No derivative works (modifications) allowed";
 
 describe("in EchelonGraph's repository, the credits this file relays are core-backend's", () => {
   it("each is its core-backend constant, word for word", { skip: IN_MONOREPO ? false : OUTSIDE }, () => {
@@ -83,6 +93,18 @@ describe("in EchelonGraph's repository, the credits this file relays are core-ba
     assert.equal(goConst("apacadv/knvd/licence.go", "Attribution"), KNVD);
     assert.equal(goConst("vulnalias/types.go", "TVNAttribution"), TVN);
     assert.equal(goConst("vulnalias/types.go", "JVNAttribution"), JVN);
+    assert.equal(goConst("apacadv/ncsckr/licence.go", "Attribution"), NCSC);
+    assert.equal(goConst("apacadv/ncsckr/licence.go", "AuthorityName"), "NCSC (Korea)");
+    assert.equal(goConst("apacadv/ncsckr/statement.go", "Conditions"), NCSC_CONDITIONS);
+    // ncsckr.Statement (string literals and the constants it names, Conditions, joined by +), word for word in
+    // ncsc_kr_records' description.
+    const go = readFileSync(join(CORE, "internal", "cve", "apacadv", "ncsckr", "statement.go"), "utf8");
+    const at = go.indexOf("const Statement = ");
+    const end = go.indexOf("\n\n", at);
+    const decl = go.slice(at + "const Statement = ".length, end < 0 ? go.length : end);
+    const statement = [...decl.matchAll(/"((?:[^"\\]|\\.)*)"|\b([A-Z]\w*)\b/g)].map((m) => (m[1] !== undefined ? JSON.parse(`"${m[1]}"`) : goConst("apacadv/ncsckr/statement.go", m[2]))).join("");
+    assert.ok(statement.startsWith(`${NCSC}. `) && statement.endsWith("read the advisory on NCSC's website.") && statement.includes(`'${NCSC_CONDITIONS}'`), `ncsckr.Statement was not read: ${statement.slice(0, 80)}`);
+    MUST.ncsc_kr_records.push(statement);
   });
 });
 
@@ -108,6 +130,11 @@ const jpTitle = "注意喚起: PHPにおける複数の脆弱性に関する注�
 const jpURL = "https://www.jpcert.or.jp/at/2099/at990035.html";
 const certURL = "https://www.cert.at/de/warnungen/2099/11/sicherheitsupdate-fur-exim";
 const knvdURL = "https://knvd.krcert.or.kr/info/vuln/public/detail?id=0123456789abcdef01234567";
+// NCSC (Korea)'s advisory BBSCTT00107186 as core-backend's reader builds it from NCSC's board answer (ncsckr testdata):
+// its link NCSC's own token for the id, its text NCSC's Korean whole, line breaks and non-breaking spaces kept.
+const ncscURL = "https://www.ncsc.go.kr/ko/main/PageLink.html?token=MDEyMzQ1Njc4OWFiY2RlZrBvBnCd4cC_Aqu-HrYk1bjpjPS4eEiyyOGCrV6YF7qbpQS6JPUiIr96T8eJNSYb5clWxtn-hGdg28ihJkqsssivOLnwTBfy9fkpYO-0oEt-";
+const ncscTitle = "Citrix社취약점 보안권고문";
+const ncscText = "Citrix社 제품 보안업데이트 권고\n\n\u00a0 \u00a0\u00a0\n\n□ 개요\n\n\u00a0최근 국내외에서 ‘Citrix Bleed’ 취약점(CVE-2099-41001)을 악용한 사이버공격이 발생, 국내 피해발생 가능성에 대비 취약점 업데이트 등 보안조치를 권고\n\n\u00a0\n\n□ 세부내용은 첨부파일 참조. 끝.";
 const RECORDS = {
   jpcert_records: [
     {
@@ -137,6 +164,17 @@ const RECORDS = {
       date: "2099-11-29T01:00:00Z", published_at: "2099-11-29T01:00:00Z", first_seen_at: "2099-11-29T01:04:00Z", first_seen_backlog: false,
       cve_ids: ["CVE-2099-41001"], attribution: KNVD, document_title: "CVE-2099-41001 | 아파치 제품 취약점", credit: `${KNVD}, 「CVE-2099-41001 | 아파치 제품 취약점」, ${knvdURL}`,
       echelongraph_url: "https://echelongraph.io/pulse/vendor-advisories/knvd/info-0123456789abcdef01234567",
+    },
+  ],
+  // #4054: the shape core-backend's cve.NCSCKRRecord serves (ncsckr.Record and echelongraph_url).
+  ncsc_kr_records: [
+    {
+      authority: "ncsc-kr", authority_name: "NCSC (Korea)", id: "BBSCTT00107186", url: ncscURL, title: ncscTitle, title_withheld: false,
+      text: ncscText, text_withheld: false, text_withheld_reason: null, text_served: true, language: "ko", translated: false,
+      published_on: "2099-12-29", published_time_known: false, first_seen_at: "2099-12-29T01:00:00Z", first_seen_backlog: false,
+      cve_ids: ["CVE-2099-41001"], attachments: [{ name: "Citrix社취약점 보안권고문.pdf", name_withheld: false, ext: "pdf", size: 73288 }],
+      attribution: NCSC, document_title: ncscTitle, credit: `${NCSC}, 「${ncscTitle}」, ${ncscURL}`,
+      echelongraph_url: "https://echelongraph.io/pulse/vendor-advisories/ncsc-kr/BBSCTT00107186", conditions: NCSC_CONDITIONS,
     },
   ],
   // The shape core-backend's cve.TVNRecord serves (tvn.Record and echelongraph_url); the Credit field masked, no person
@@ -182,6 +220,7 @@ const PAGES = [
   ["jpcert", "at990035", RECORDS.jpcert_records[0], JPCERT, jpURL],
   ["cert-at", "2099/11/sicherheitsupdate-fur-exim", RECORDS.cert_at_records[0], CERTAT, certURL],
   ["knvd", "info-0123456789abcdef01234567", RECORDS.kisa_knvd_records[0], KNVD, knvdURL],
+  ["ncsc-kr", "BBSCTT00107186", RECORDS.ncsc_kr_records[0], NCSC, ncscURL],
 ];
 const TVN_PAGE = {
   ...recordPage("twcert", "TVN-209911041", RECORDS.tvn_records[0]),
@@ -288,6 +327,8 @@ const MUST = {
   tvn_records: [TVN, "the one link of TWCERT/CC's served", "https://echelongraph.io/pulse/vendor-advisories/twcert/<TVN id>", "which only answers for a record naming at least one CVE"],
   // JVN iPedia's other words are test/jvn-ipedia-text.test.mjs's.
   authority_records: [JVN, "url (the record on jvndb.jvn.jp)", "https://echelongraph.io/pulse/vendor-advisories/jvn/<JVNDB id>", "which only answers for a record naming at least one CVE"],
+  // #4054: NCSC's conditions (non-commercial, cite the source, no derivative works) and the Korea label.
+  ncsc_kr_records: [NCSC, "NCSC (Korea)", "not the UK's or the Netherlands' NCSC", "language (ko)", "translated (false)", "www.ncsc.go.kr", "an advisory without it is never served", "WHOLE", "never shortened, masked, summarised or translated", "as plain text: its formatting and its links' targets are not reproduced", "which could be a person's name, or something else the gate does not pass", `conditions (NCSC's conditions for its materials, word for word: ${NCSC_CONDITIONS}`, "published_on (NCSC's date, a day: no time of day is served)", "first_seen_at (when EchelonGraph first stored it", "non-commercial purposes only", "free public surfaces only", "relays each record whole or not at all, never a part of NCSC's text", "never translated"],
 };
 for (const k of Object.keys(MUST)) MUST[k].push("echelongraph_url is EchelonGraph's own page of the record");
 /** What an outputSchema's CVE record fails to say of the three authorities: [] when it says all of it. */
@@ -336,7 +377,7 @@ for (const era of ERAS) {
       assert.ok(existsSync(storeGo), `${storeGo} is gone: find core-backend's CVE type now and re-aim this test`);
       const store = readFileSync(storeGo, "utf8");
       const keys = [...store.matchAll(/json:"([a-z_]+_records)(?:,omitempty)?"/g)].map((m) => m[1]);
-      for (const k of ["authority_records", "tvn_records", "jpcert_records", "cert_at_records", "kisa_knvd_records"]) assert.ok(keys.includes(k), `CONTROL: store.go does not carry ${k}`);
+      for (const k of ["authority_records", "tvn_records", "jpcert_records", "cert_at_records", "kisa_knvd_records", "ncsc_kr_records"]) assert.ok(keys.includes(k), `CONTROL: store.go does not carry ${k}`);
       const props = recordProps(getCve.outputSchema) ?? {};
       assert.deepEqual(keys.filter((k) => !(k in props)), [], "core-backend serves a records key get_cve's outputSchema does not hold");
     });
@@ -360,11 +401,11 @@ for (const era of ERAS) {
       for (const k of Object.keys(RECORDS)) assert.deepEqual(data[k], RECORDS[k], `${k} is not relayed whole`);
       // #3878: every record of the three carries our record page's URL, and the schema declares it.
       for (const k of Object.keys(RECORDS)) {
-        for (const r of data[k]) assert.match(r.echelongraph_url, /^https:\/\/echelongraph\.io\/pulse\/vendor-advisories\/(jpcert|cert-at|knvd|twcert|jvn)\//, `${k}: a record without echelongraph_url`);
+        for (const r of data[k]) assert.match(r.echelongraph_url, /^https:\/\/echelongraph\.io\/pulse\/vendor-advisories\/(jpcert|cert-at|knvd|twcert|jvn|ncsc-kr)\//, `${k}: a record without echelongraph_url`);
         assert.ok(JSON.stringify(recordProps(getCve.outputSchema)[k]).includes('"echelongraph_url"'), `${k}: the schema does not declare echelongraph_url`);
       }
       const first = textBlocks(res)[0];
-      for (const s of [jpTitle, jpURL, certURL, knvdURL, "Ein Update ist verfügbar.", "K*** T***", JPCERT, CERTAT, KNVD]) {
+      for (const s of [jpTitle, jpURL, certURL, knvdURL, "Ein Update ist verfügbar.", "K*** T***", JPCERT, CERTAT, KNVD, ncscURL, NCSC, JSON.stringify(ncscText)]) {
         assert.ok(first.includes(s), `content[0] lost ${s}`);
       }
     });
@@ -420,12 +461,12 @@ for (const era of ERAS) {
     it("the outputSchema declares authority_record, a national authority's record, not a vendor advisory", () => {
       const ar = propOf(tool.outputSchema, "authority_record");
       assert.ok(ar, "get_vendor_advisory's data does not declare authority_record");
-      for (const w of ["not a vendor advisory", JPCERT, CERTAT, KNVD, TVN, JVN, "never translated", "only answers for a record naming at least one CVE", "info-<post id>", "TVN-202611010", "JVNDB-2026-000172", "for TWCERT/CC TVN credit is the record's Credit field, masked", "(for JVN iPedia) authority_records"]) {
+      for (const w of ["not a vendor advisory", JPCERT, CERTAT, KNVD, TVN, JVN, NCSC, "never translated", "only answers for a record naming at least one CVE", "info-<post id>", "TVN-202611010", "JVNDB-2026-000172", "BBSCTT00223476", "ncsc_kr_records", "NCSC (Korea)'s title and text are NCSC's Korean whole, or null where withheld, never a part of them", "for TWCERT/CC TVN credit is the record's Credit field, masked", "(for JVN iPedia) authority_records"]) {
         assert.ok((ar.description ?? "").includes(w), `authority_record's description lost "${w}"`);
       }
       // The slugs are said here, in the outputSchema: the description has no headroom under the client cut
       // (#2924) and the inputSchemas are the published ones, byte for byte (#3015).
-      assert.ok(ar.description.includes("Present only when vendor is jpcert, cert-at, knvd, twcert or jvn"), "authority_record does not say the slugs");
+      assert.ok(ar.description.includes("Present only when vendor is jpcert, cert-at, knvd, twcert, jvn or ncsc-kr"), "authority_record does not say the slugs");
       const ars = propOf(tool.outputSchema, "authority_records");
       assert.ok(ars && (ars.description ?? "").includes("Present only when vendor is twcert") && JSON.stringify(ars).includes('"echelongraph_url"'), "get_vendor_advisory's data does not declare authority_records");
     });
@@ -519,10 +560,10 @@ for (const era of ERAS) {
   });
 }
 
-describe("#3793 #3801 #3500 docs/tools.md names the three keys and their credits", () => {
-  it("names jpcert_records, cert_at_records and kisa_knvd_records, each with its credit", () => {
+describe("#3793 #3801 #3500 #4054 docs/tools.md names the four keys and their credits", () => {
+  it("names jpcert_records, cert_at_records, kisa_knvd_records and ncsc_kr_records, each with its credit", () => {
     const flat = readFileSync(join(MCP_ROOT, "docs", "tools.md"), "utf8").replace(/\s+/g, " ");
-    for (const [key, credit] of [["jpcert_records", JPCERT], ["cert_at_records", CERTAT], ["kisa_knvd_records", KNVD]]) {
+    for (const [key, credit] of [["jpcert_records", JPCERT], ["cert_at_records", CERTAT], ["kisa_knvd_records", KNVD], ["ncsc_kr_records", NCSC]]) {
       assert.ok(flat.includes(`\`${key}\``) && flat.includes(`"${credit}"`), `docs/tools.md does not name ${key} and "${credit}"`);
     }
     assert.ok(flat.includes("a post without it is never served") && flat.includes("nothing of EchelonGraph's stands in CERT.at's title"), "docs/tools.md lost KNVD's link rule or CERT.at's title rule");
@@ -533,7 +574,9 @@ describe("#3793 #3801 #3500 docs/tools.md names the three keys and their credits
       flat.includes("`data.authority_records` holds every TVN record served under the id"), "docs/tools.md does not say TVN's records link our page, or that get_vendor_advisory reads it");
     // #3878: JVN iPedia's records carry our page too, and get_vendor_advisory reads JVN iPedia's page.
     assert.ok(flat.includes("`echelongraph_url`, EchelonGraph's own page of the record (`https://echelongraph.io/pulse/vendor-advisories/jvn/<JVNDB id>`") &&
-      flat.includes("`jpcert`, `cert-at`, `knvd`, `twcert` or `jvn`") && flat.includes("for `jvn`, a JVNDB id"), "docs/tools.md does not say JVN iPedia's records link our page, or that get_vendor_advisory reads it");
+      flat.includes("`jpcert`, `cert-at`, `knvd`, `twcert`, `jvn` or `ncsc-kr`") && flat.includes("for `jvn`, a JVNDB id"), "docs/tools.md does not say JVN iPedia's records link our page, or that get_vendor_advisory reads it");
+    // #4054: NCSC (Korea)'s records: whole or not at all, our page, and get_vendor_advisory's ncsc-kr page.
+    assert.ok(flat.includes("`https://echelongraph.io/pulse/vendor-advisories/ncsc-kr/<id>`") && flat.includes("whole or not at all") && flat.includes("for `ncsc-kr`, a board id"), "docs/tools.md does not say NCSC (Korea)'s records are relayed whole or not at all, or name its page");
   });
 });
 
@@ -592,7 +635,7 @@ for (const era of ERAS) {
       const res = await call("get_vendor_advisory", { vendor: "cert-at", advisory_id: LONG_CERT_KEY });
       assert.ok(asked.slice(before).includes(`/api/v1/public/vendor-advisories/cert-at/${encodeURIComponent(LONG_CERT_KEY)}`), "a 210-character CERT.at key was not asked for");
       assert.notEqual(res.structuredContent.state, "invalid_input", JSON.stringify(res.content).slice(0, 400));
-      for (const [vendor, id] of [["cert-at", `2099/11/${"a".repeat(213)}`], ["jpcert", "AT990035"], ["jpcert", "at990035 x"]]) {
+      for (const [vendor, id] of [["cert-at", `2099/11/${"a".repeat(213)}`], ["jpcert", "AT990035"], ["jpcert", "at990035 x"], ["ncsc-kr", "BBSCTT0010718"], ["ncsc-kr", "bbsctt00107186"], ["ncsc-kr", "107186"]]) {
         const b = asked.length;
         const r = await call("get_vendor_advisory", { vendor, advisory_id: id });
         assert.equal(r.structuredContent.state, "invalid_input", `${vendor}/${id.slice(0, 40)}: ${JSON.stringify(r.content).slice(0, 300)}`);
@@ -615,3 +658,194 @@ for (const era of ERAS) {
     });
   });
 }
+
+// ── 13. NCSC (Korea): no derivative works, through the text budget (#4054) ──
+// A record past the text budget (a 40,000-character description, as no real CVE has, so step 4 reaches its levels
+// that shorten strings), carrying a short NCSC-KR advisory, a long one, and a KNVD post whose summary is as long as the
+// long advisory's text (the CONTROL: at the same level, its summary IS cut, "…").
+// Its words share no run of 24 characters with the short advisory's text or the CONTROL's summary.
+// #4054 review: the long advisory is past the budget on its own (step 4 keeps an NCSC-KR record whole while it fits,
+// so a long one that fits is kept: the test below of a ~1,000-character record holds that), so it must leave whole.
+const longNcscText = `${"□ 주요 내용\n\n\u00a0- 공개된 제품의 원격 명령 실행 결함에 대해 기관별 점검과 패치 적용을 요청\n\n\u00a0\n\n".repeat(520)}□ 상세 내용은 붙임 문서를 참고. 끝.`;
+const longNcsc = {
+  ...RECORDS.ncsc_kr_records[0], id: "BBSCTT00143551", text: longNcscText,
+  echelongraph_url: "https://echelongraph.io/pulse/vendor-advisories/ncsc-kr/BBSCTT00143551",
+};
+// The CONTROL's summary: as long as the long advisory's text, none of its words (so a run of NCSC's text found in the
+// cut is NCSC's).
+const longKnvd = { ...RECORDS.kisa_knvd_records[0], summary: "아파치 제품에서 원격 코드 실행 결함이 확인됨. ".repeat(Math.ceil(longNcscText.length / 26)).slice(0, longNcscText.length) };
+const HUGE = record("CVE-2099-41005", {
+  description: "x".repeat(40_000),
+  references: Array.from({ length: 300 }, (_, i) => ({ url: `https://example.com/ref/${i}`, source: "example", tags: ["Third Party Advisory"] })),
+  ncsc_kr_records: [RECORDS.ncsc_kr_records[0], longNcsc],
+  kisa_knvd_records: [longKnvd],
+});
+// get_vendor_advisory's record page of an advisory whose text alone is past the budget.
+const hugeNcsc = { ...RECORDS.ncsc_kr_records[0], id: "BBSCTT00143552", text: "가".repeat(40_000), echelongraph_url: "https://echelongraph.io/pulse/vendor-advisories/ncsc-kr/BBSCTT00143552" };
+Object.assign(ANSWERS, {
+  "/api/v1/public/cves/CVE-2099-41005": HUGE,
+  "/api/v1/public/vendor-advisories/ncsc-kr/BBSCTT00143552": recordPage("ncsc-kr", "BBSCTT00143552", hugeNcsc),
+});
+
+// #4054 review: a ~1,000-character advisory beside a 60,000-character description: the cut clips the description's
+// string, and the advisory, which fits whole, is kept whole (through the first 3.2.9 build it left with the clipping).
+const kText = `${"□ 개요\n\n\u00a0최근 취약점을 악용한 사이버공격이 발생, 보안 업데이트 적용을 권고\n\n\u00a0\n\n".repeat(22)}□ 세부내용은 첨부파일 참조. 끝.`;
+const kNcsc = { ...RECORDS.ncsc_kr_records[0], id: "BBSCTT00200001", text: kText, echelongraph_url: "https://echelongraph.io/pulse/vendor-advisories/ncsc-kr/BBSCTT00200001" };
+const tooBig = { ...RECORDS.ncsc_kr_records[0], id: "BBSCTT00200002", text: "가".repeat(31_000), echelongraph_url: "https://echelongraph.io/pulse/vendor-advisories/ncsc-kr/BBSCTT00200002" };
+const FITS = record("CVE-2099-41006", { description: "x".repeat(60_000), ncsc_kr_records: [kNcsc] });
+// #4054 review: an advisory whose title holds U+00A0 and ". " (as NCSC's titles may): the note never carries it.
+const nbspTitle = "Citrix社\u00a0제품 보안업데이트 권고. 상세\u00a0\u00a0내용";
+const nbspNcsc = { ...RECORDS.ncsc_kr_records[0], id: "BBSCTT00200003", title: nbspTitle, document_title: nbspTitle, credit: `${NCSC}, 「${nbspTitle}」, ${ncscURL}`, echelongraph_url: "https://echelongraph.io/pulse/vendor-advisories/ncsc-kr/BBSCTT00200003" };
+Object.assign(ANSWERS, {
+  "/api/v1/public/cves/CVE-2099-41006": FITS,
+  "/api/v1/public/vendor-advisories/ncsc-kr/BBSCTT00200003": recordPage("ncsc-kr", "BBSCTT00200003", nbspNcsc),
+});
+
+/** Whether `text` holds NCSC's string `s` whole (as JSON writes it) or none of it: no run of 24 of its characters. */
+function wholeOrNone(text, s) {
+  const j = JSON.stringify(s).slice(1, -1);
+  if (text.includes(j)) return "whole";
+  for (let i = 0; i + 24 <= j.length; i += 12) if (text.includes(j.slice(i, i + 24))) return `cut: "${j.slice(i, i + 24)}" is in it`;
+  return "none";
+}
+
+describe("#4054 NCSC (Korea)'s records: whole or not at all, at every level of the text budget's cut", () => {
+  let client;
+  before(async () => {
+    client = await connect({
+      era: MODERN,
+      ...serverCommand(),
+      env: { ...process.env, ECHELONGRAPH_API_BASE: `http://127.0.0.1:${stub.address().port}`, ECHELONGRAPH_API_TIMEOUT_MS: "2000" },
+      stderr: "ignore",
+    });
+  });
+  after(() => client?.close());
+
+  it("the step-4 cut itself (dist/textBudget.js): an NCSC-KR record kept exactly or left out whole, said; CONTROL: the same text under KNVD is cut", async () => {
+    const { dataText, DATA_TEXT_BUDGET, wholeOrNothing } = await import(new URL("../dist/textBudget.js", import.meta.url).href);
+    const cut = dataText(HUGE);
+    assert.ok(cut.text.length <= DATA_TEXT_BUDGET, `the text is ${cut.text.length} characters`);
+    const shown = JSON.parse(cut.text);
+    // The cut reached the level that shortens strings: the KNVD summary (CONTROL) and the description end in "…".
+    assert.ok(shown.kisa_knvd_records?.[0]?.summary?.endsWith("…") && shown.description.endsWith("…"), "CONTROL: the cut did not reach the level that shortens strings, so the check is vacuous");
+    for (const r of shown.ncsc_kr_records ?? []) assert.ok([RECORDS.ncsc_kr_records[0], longNcsc].some((o) => JSON.stringify(o) === JSON.stringify(r)), `an NCSC-KR record was changed: ${JSON.stringify(r).slice(0, 200)}`);
+    for (const t of [ncscText, longNcscText, ncscTitle]) {
+      const w = wholeOrNone(cut.text, t);
+      assert.ok(w === "whole" || w === "none", `NCSC's text is ${w}`);
+    }
+    assert.ok(!/NCSC[^"]*…/.test(cut.text), "a shortened string beside NCSC's credit");
+    assert.match(cut.said, /NCSC \(Korea\)'s records are kept whole or left out whole, never cut, since NCSC's text is relayed whole or not at all: ncsc_kr_records keeps \d of its 2/);
+    // The short one fits, so it is kept whole; the long one (past the budget alone) is left out whole, and named.
+    assert.ok(JSON.stringify(longNcsc).length > DATA_TEXT_BUDGET, "CONTROL: the long advisory fits the budget");
+    assert.deepEqual(shown.ncsc_kr_records, [RECORDS.ncsc_kr_records[0]], "the short advisory is not kept whole beside the cut");
+    assert.ok(cut.said.includes("ncsc_kr_records keeps 1 of its 2 (BBSCTT00143551 does not fit whole)"), cut.said);
+    assert.deepEqual(cut.capped?.ncsc_kr_records?.total, 2, JSON.stringify(cut.capped));
+    // Every level, not only the last: each of step 4's levels leaves an NCSC-KR record whole or out.
+    for (const n of [128, 64, 32, 16, 8, 4, 2, 1]) {
+      const big = { ...HUGE, description: "x".repeat(29_000 - n * 50), references: HUGE.references.slice(0, n * 2) };
+      const t = dataText(big).text;
+      for (const s of [ncscText, longNcscText]) assert.ok(["whole", "none"].includes(wholeOrNone(t, s)), `at ${n}: NCSC's text is ${wholeOrNone(t, s)}`);
+    }
+    // get_vendor_advisory's record page: the record is the authority_record key's, kept whole or out whole.
+    const page = dataText(recordPage("ncsc-kr", "BBSCTT00143552", hugeNcsc));
+    assert.ok(page.text.length <= DATA_TEXT_BUDGET && !("authority_record" in JSON.parse(page.text)) && wholeOrNone(page.text, hugeNcsc.text) === "none", page.text.slice(0, 300));
+    assert.match(page.said, /authority_record keeps 0 of its 1/);
+    // CONTROL: the same record of another authority is cut inside, "…".
+    const other = dataText(recordPage("knvd", "info-0123456789abcdef01234567", { ...hugeNcsc, authority: "kisa-knvd" }));
+    assert.ok(JSON.parse(other.text).authority_record?.text?.endsWith("…"), "CONTROL: another authority's record is not cut inside, so the rule is not what keeps NCSC's whole");
+    assert.ok(wholeOrNothing("ncsc_kr_records[]", {}) && wholeOrNothing("authority_record", { authority: "ncsc-kr" }) && !wholeOrNothing("authority_record", { authority: "kisa-knvd" }));
+  });
+
+  it("get_cve past the budget: content[0] holds each NCSC-KR record whole or none of it; the structured data never a part of one", async () => {
+    const res = await client.callTool({ name: "get_cve", arguments: { cve_id: "CVE-2099-41005" } });
+    assert.notEqual(res.isError, true, JSON.stringify(res.content).slice(0, 400));
+    const [first, note] = textBlocks(res);
+    assert.ok(first.length <= 30_000, `content[0] is ${first.length} characters`);
+    for (const t of [ncscText, longNcscText]) assert.ok(["whole", "none"].includes(wholeOrNone(first, t)), `content[0]: NCSC's text is ${wholeOrNone(first, t)}`);
+    assert.ok(note.includes("NCSC (Korea)'s records are kept whole or left out whole, never cut"), note.slice(0, 2000));
+    // The structured data: cut by its own rule, which shortens no string: every NCSC-KR record it keeps is the API's.
+    const data = res.structuredContent.data;
+    for (const r of data.ncsc_kr_records ?? []) assert.ok([RECORDS.ncsc_kr_records[0], longNcsc].some((o) => JSON.stringify(o) === JSON.stringify(r)), "the structured data changed an NCSC-KR record");
+    // With full: true, all of it, whole.
+    const full = await client.callTool({ name: "get_cve", arguments: { cve_id: "CVE-2099-41005", full: true } });
+    assert.deepEqual(full.structuredContent.data.ncsc_kr_records, [RECORDS.ncsc_kr_records[0], longNcsc]);
+  });
+
+  it("the cve:// resource past the budget: each NCSC-KR record whole or out, and its truncated names the list", async () => {
+    const r = await client.readResource({ uri: "cve://CVE-2099-41005" });
+    const text = r.contents[0].text;
+    for (const t of [ncscText, longNcscText]) assert.ok(["whole", "none"].includes(wholeOrNone(text, t)), `cve://: NCSC's text is ${wholeOrNone(text, t)}`);
+    const parsed = JSON.parse(text);
+    assert.ok(parsed.data_truncated === true && parsed.truncated.ncsc_kr_records?.total === 2, JSON.stringify(parsed.truncated));
+    for (const x of parsed.data.ncsc_kr_records ?? []) assert.ok([RECORDS.ncsc_kr_records[0], longNcsc].some((o) => JSON.stringify(o) === JSON.stringify(x)), "cve:// changed an NCSC-KR record");
+  });
+
+  it("get_vendor_advisory ncsc-kr past the budget: the record out of content[0] whole, never cut; structuredContent.data holds it whole", async () => {
+    const res = await client.callTool({ name: "get_vendor_advisory", arguments: { vendor: "ncsc-kr", advisory_id: "BBSCTT00143552" } });
+    assert.notEqual(res.isError, true, JSON.stringify(res.content).slice(0, 400));
+    const [first, note] = textBlocks(res);
+    assert.equal(wholeOrNone(first, hugeNcsc.text), "none");
+    assert.ok(note.includes("authority_record keeps 0 of its 1 (BBSCTT00143552 does not fit whole)") && note.includes(`${NCSC}, ${ncscURL}.`) && !note.includes(ncscTitle), note.slice(0, 1200));
+    assert.deepEqual(res.structuredContent.data.authority_record, hugeNcsc, "the structured data is not the record whole");
+  });
+
+  it("#4054 review: an NCSC-KR record that fits is kept whole beside a 60,000-character description the cut clips; only one that does not fit is left out, named", async () => {
+    const { dataText, DATA_TEXT_BUDGET } = await import(new URL("../dist/textBudget.js", import.meta.url).href);
+    assert.ok(kText.length >= 900 && kText.length <= 1_300, `CONTROL: the advisory's text is ${kText.length} characters`);
+    const cut = dataText(FITS);
+    const shown = JSON.parse(cut.text);
+    assert.ok(cut.text.length <= DATA_TEXT_BUDGET, `the text is ${cut.text.length} characters`);
+    // The level reached clips strings (the description ends in "…"), a level at which kText (past the clip) would be
+    // changed: the record is kept whole all the same, since it fits.
+    assert.ok(shown.description.endsWith("…") && shown.description.length < 1_000, "CONTROL: the cut did not reach the level that clips strings");
+    assert.ok(/Every string in it longer than (\d+) characters/.test(cut.said) && kText.length > Number(cut.said.match(/longer than (\d+) characters/)[1]), "CONTROL: the advisory's text is not past the clip");
+    assert.deepEqual(shown.ncsc_kr_records, [kNcsc], "the advisory that fits is not kept whole");
+    assert.equal(wholeOrNone(cut.text, kText), "whole");
+    assert.ok(!cut.said.includes("NCSC (Korea)'s records are kept whole or left out whole"), `a record is said to be left out: ${cut.said}`);
+    // Two that fit and one that cannot (31,000 characters), in either order: each that fits kept whole, in order; the
+    // one that does not, left out whole and named by its id.
+    for (const list of [[kNcsc, tooBig, RECORDS.ncsc_kr_records[0]], [tooBig, kNcsc, RECORDS.ncsc_kr_records[0]]]) {
+      const c = dataText({ ...FITS, ncsc_kr_records: list });
+      const got = JSON.parse(c.text).ncsc_kr_records;
+      assert.deepEqual(got, list.filter((r) => r !== tooBig), `the records kept: ${got.map((r) => r.id)}`);
+      assert.equal(wholeOrNone(c.text, tooBig.text), "none");
+      assert.ok(c.said.includes("ncsc_kr_records keeps 2 of its 3 (BBSCTT00200002 does not fit whole)"), c.said);
+      assert.equal(c.capped?.ncsc_kr_records?.returned, 2);
+    }
+    // Through get_cve: content[0] holds the record whole beside the clipped description.
+    const res = await client.callTool({ name: "get_cve", arguments: { cve_id: "CVE-2099-41006" } });
+    assert.notEqual(res.isError, true, JSON.stringify(res.content).slice(0, 400));
+    const [first] = textBlocks(res);
+    assert.equal(wholeOrNone(first, kText), "whole", "get_cve's first text block does not hold the advisory whole");
+  });
+
+  it("#4054 review: get_vendor_advisory ncsc-kr's note names the advisory by its credit's attribution and link, never NCSC's title (sentences() folds U+00A0 and splits at '. ')", async () => {
+    const res = await client.callTool({ name: "get_vendor_advisory", arguments: { vendor: "ncsc-kr", advisory_id: "BBSCTT00200003" } });
+    assert.notEqual(res.isError, true, JSON.stringify(res.content).slice(0, 400));
+    const sc = res.structuredContent;
+    // NCSC's title is whole in the data.
+    assert.deepEqual(sc.data.authority_record, nbspNcsc);
+    assert.equal(sc.data.authority_record.title, nbspTitle);
+    // The note and its sentences: the attribution and the link, NCSC's conditions, no word of the title.
+    const [, note] = textBlocks(res);
+    const notes = sc.notes.join(" ");
+    for (const t of [note, notes]) {
+      assert.ok(t.includes(`not a vendor advisory. ${NCSC}, ${ncscURL}.`) && t.includes(`The original: ${ncscURL}.`), t.slice(0, 900));
+      assert.ok(t.includes(`NCSC (Korea)'s conditions for its materials: ${NCSC_CONDITIONS}.`), "the note does not state NCSC's conditions");
+      for (const part of ["Citrix社", "제품 보안업데이트 권고", "상세", "「"]) assert.ok(!t.includes(part), `the note carries NCSC's title (${part}): ${t.slice(0, 900)}`);
+    }
+    // CONTROL: the note's sentences (sentences(), read from the file this package runs and run here as written:
+    // importing dist/index.js would start a stdio server) would change the title: U+00A0 folded to a space, and split
+    // at ". ". The source is read where it is (the monorepo), else the shipped dist/index.js (the npm tarball, which
+    // ships no src/: the 3.2.9 dry run of 2026-12-06 refused on exactly that), so the control runs in both.
+    const tsFile = join(MCP_ROOT, "src", "index.ts");
+    const jsFile = join(MCP_ROOT, "dist", "index.js");
+    const shipped = existsSync(tsFile) ? tsFile : jsFile;
+    assert.ok(existsSync(shipped), `neither ${tsFile} nor ${jsFile} is here`);
+    const src = readFileSync(shipped, "utf8");
+    assert.ok(/export const sentences = \(t(?:: string)?\)(?:: string\[\])? =>\s*t\s*\.replace\(\/\\s\+\/g, " "\)\s*\.trim\(\)\s*\.split\(\/\(\?<=\[\.!\?\]\)\\s\+\/\)/.test(src), `${shipped}'s sentences() is not the one this control runs`);
+    const sentences = (t) => t.replace(/\s+/g, " ").trim().split(/(?<=[.!?])\s+/).filter(Boolean);
+    const folded = sentences(`${NCSC}, 「${nbspTitle}」, ${ncscURL}.`);
+    assert.ok(folded.length > 1 && !folded.join(" ").includes(nbspTitle), "CONTROL: the title passes the note's sentences unchanged");
+  });
+});

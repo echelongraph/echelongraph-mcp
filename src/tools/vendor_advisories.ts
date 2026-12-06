@@ -177,7 +177,7 @@ const INTERNAL_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{1
 // What a row's two IDs are, in the outputSchema of all three tools (the detail echoes advisory_id).
 // Facts only, naming no other tool (test/description-policy.test.mjs: the MCP Directory policy).
 const ROW_ADVISORY_ID_FIELD =
-  "EchelonGraph's internal ID for this advisory, a UUID. It is not the vendor's advisory ID (vendor_advisory_id), and an advisory's detail is not looked up by it: the detail is keyed on vendor and vendor_advisory_id. On the detail of vendor jpcert, cert-at, knvd, twcert or jvn (a national authority's record, not a vendor advisory) it is the authority's own record id, as vendor_advisory_id is.";
+  "EchelonGraph's internal ID for this advisory, a UUID. It is not the vendor's advisory ID (vendor_advisory_id), and an advisory's detail is not looked up by it: the detail is keyed on vendor and vendor_advisory_id. On the detail of vendor jpcert, cert-at, knvd, twcert, jvn or ncsc-kr (a national authority's record, not a vendor advisory) it is the authority's own record id, as vendor_advisory_id is.";
 const VENDOR_ADVISORY_ID_FIELD =
   "The vendor's own ID for the advisory (e.g. RHSA-2024:1234, GHSA-xxxx-xxxx-xxxx, or the CVE ID for Microsoft and Palo Alto Networks). With vendor, it is the key an advisory's detail is looked up by, as its advisory_id argument.";
 
@@ -569,7 +569,7 @@ export const VENDOR_LICENCE_FIELD =
 // #3878 review: what get_vendor_advisory's data is for the five authority slugs, beside a vendor's advisory (in the
 // outputSchema: the description has 8 characters of #2924's headroom left).
 const DETAIL_DATA_FIELD =
-  "The advisory. For vendor jpcert, cert-at, knvd, twcert or jvn it is a national authority's record on EchelonGraph's page of it, not a vendor advisory: advisory_id and vendor_advisory_id are the authority's own record id, authority_record (and, for twcert, authority_records) holds the record, cve_ids and known_cve_ids the CVEs it names, and it carries none of a vendor advisory's other fields: no title, severity, remediation, our_first_seen_at or rejected_cve_ids. measured_at is the record's first_seen_at, and the page answers only for a record naming at least one CVE EchelonGraph holds that is not rejected.";
+  "The advisory. For vendor jpcert, cert-at, knvd, twcert, jvn or ncsc-kr it is a national authority's record on EchelonGraph's page of it, not a vendor advisory: advisory_id and vendor_advisory_id are the authority's own record id, authority_record (and, for twcert, authority_records) holds the record, cve_ids and known_cve_ids the CVEs it names, and it carries none of a vendor advisory's other fields: no title, severity, remediation, our_first_seen_at or rejected_cve_ids. measured_at is the record's first_seen_at, and the page answers only for a record naming at least one CVE EchelonGraph holds that is not rejected.";
 // #3642 round-3 review: what get_vendor_advisory's description says of a vendor whose text is withheld,
 // the last sentence of it, within the client cut and #2924's 100-character headroom under it
 // (requiredText.ts CLIENT_DESCRIPTION_CUT; test/prompts-resources.test.mjs).
@@ -1006,7 +1006,7 @@ export function registerVendorAdvisoryTools(server: McpServer, kit: VendorAdviso
     if (authority && !isAuthorityRecordId(vendor, id)) {
       return kit.badInput(
         tool,
-        `advisory_id must be ${authority.name}'s own record id as it writes it (JPCERT/CC's at260035 or wr261126#1, a CERT.at warning's <year>/<month>/<slug> of at most ${RECORD_ID_MAX} characters, a KNVD post's info-<post id> or notice-<post id>, a TVN id such as TVN-202611010, a JVNDB id such as JVNDB-2026-000172)`,
+        `advisory_id must be ${authority.name}'s own record id as it writes it (JPCERT/CC's at260035 or wr261126#1, a CERT.at warning's <year>/<month>/<slug> of at most ${RECORD_ID_MAX} characters, a KNVD post's info-<post id> or notice-<post id>, a TVN id such as TVN-202611010, a JVNDB id such as JVNDB-2026-000172, an NCSC (Korea) board id such as BBSCTT00223476)`,
       );
     }
     if (!authority && !ADVISORY_ID.test(id)) return kit.badInput(tool, "advisory_id must be the vendor's advisory ID (vendor_advisory_id), at most 200 characters, with no control characters");
@@ -1018,7 +1018,7 @@ export function registerVendorAdvisoryTools(server: McpServer, kit: VendorAdviso
       const w = await windowsRead;
       // The founder's bar (#3878): every advisory and record carries EchelonGraph's own page of it.
       const data = withOurPage(r.data);
-      // #3878: vendor jpcert, cert-at, knvd, twcert or jvn answers a national authority's record, not a vendor advisory:
+      // #3878: vendor jpcert, cert-at, knvd, twcert, jvn or ncsc-kr answers a national authority's record, not a vendor advisory:
       // its own method, the authority's credit and original link in the text, no vendor window.
       const auth = authorityRecordAnswer(vendor, data);
       if (auth) {

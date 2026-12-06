@@ -76,7 +76,7 @@ import { registerVendorAdvisoryTools } from "./tools/vendor_advisories.js";
 import { registerPrompts } from "./prompts.js";
 import { registerResources } from "./resources.js";
 import { withSchemaRefusal } from "./schemaRefusal.js";
-import { AUTHORITY_RESOLVED_FROM_FIELDS, CERT_AT_RECORDS, JPCERT_ARG, JPCERT_RECORDS, JPCERT_RESOLVED_FROM, JVN_RECORD, KNVD_RECORDS, TVN_RECORD, authorityResolvedVia } from "./authorityRecords.js";
+import { AUTHORITY_RESOLVED_FROM_FIELDS, CERT_AT_RECORDS, JPCERT_ARG, JPCERT_RECORDS, JPCERT_RESOLVED_FROM, JVN_RECORD, KNVD_RECORDS, NCSC_KR_RECORDS, TVN_RECORD, authorityResolvedVia } from "./authorityRecords.js";
 import {
   answering,
   answeringNow,
@@ -3356,6 +3356,9 @@ const CVERecord = z.looseObject({
   jpcert_records: JPCERT_RECORDS,
   cert_at_records: CERT_AT_RECORDS,
   kisa_knvd_records: KNVD_RECORDS,
+  // #4054: NCSC (Korea)'s advisories, NCSC's Korean whole or withheld (src/authorityRecords.ts; src/textBudget.ts keeps
+  // each whole or leaves it out whole in a cut text).
+  ncsc_kr_records: NCSC_KR_RECORDS,
   description: opt(z.string()),
   severity: opt(z.string()),
   cvss_v3_score: opt(z.number()),

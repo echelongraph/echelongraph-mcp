@@ -6,6 +6,42 @@ with a provenance attestation by the release workflow of
 [github.com/echelongraph/echelongraph-mcp](https://github.com/echelongraph/echelongraph-mcp),
 from the commit tagged `v<version>`.
 
+## 3.2.9 — 2026-12-06
+
+A sixth national authority in `get_cve`: the security advisories (보안권고문) of NCSC (Korea), Korea's National
+Cyber Security Center (#4054). They are shown only while EchelonGraph displays NCSC (Korea)'s data, per CVE and on
+each advisory's own EchelonGraph page, which only answers for an advisory naming at least one CVE EchelonGraph holds
+that is not rejected, and only on EchelonGraph's free public surfaces: NCSC allows them for non-commercial purposes
+only, with the source cited and no derivative works.
+
+- **A new optional key in `get_cve`'s record, described in its outputSchema.** `ncsc_kr_records` holds NCSC
+  (Korea)'s advisories naming the CVE, each credited "Source: National Cyber Security Center (NCSC)" with a link to
+  the original advisory on www.ncsc.go.kr (an advisory without it is never served), its `title` and `text` NCSC's
+  Korean as NCSC published it, as plain text (its formatting and its links' targets are not reproduced), WHOLE, its
+  line breaks and non-breaking spaces kept, never shortened, masked, summarised or translated, not changed, or null
+  where withheld (`title_withheld`; `text_withheld` with `text_withheld_reason` `image`, `table`, `markup`, `gate` or
+  `empty`; `gate` means EchelonGraph's gate does not pass the text: it holds a word EchelonGraph's closed vocabulary
+  does not know, which could be a person's name, or something else the gate does not pass), `published_on` (NCSC's
+  date, a day: no time of day is served), `first_seen_at` (EchelonGraph's; null for an advisory of the first answer
+  EchelonGraph read, `first_seen_backlog` true), `cve_ids`, `attachments` (each file's name, extension and size: the
+  files are not copied), `credit`, `conditions` (NCSC's conditions for its materials, word for word: "For
+  non-commercial purposes only; Cite the source; No derivative works (modifications) allowed"; absent from an API
+  older than the field) and `echelongraph_url`, EchelonGraph's own page of the advisory
+  (`https://echelongraph.io/pulse/vendor-advisories/ncsc-kr/<board id>`, such as BBSCTT00223476).
+- **Whole or not at all, through the text budget.** Past 30,000 characters, the first text block (and the
+  `cve://` resource) keeps each NCSC-KR record exactly as the API sent it while it fits, in order, and leaves out
+  whole only one that does not, naming it by its id in the note (TEXT CUT, and `truncated` on the resource): a
+  string of one is never shortened and a list in one never capped, at any level of the cut. The structured cut
+  never shortens a string, as before.
+- **`get_vendor_advisory` reads that page** with `vendor` `ncsc-kr` and `advisory_id` the advisory's board id
+  (`BBSCTT` and eight digits; any other shape is `invalid_input`, and nothing is asked): `data.authority_record` is
+  the advisory exactly as `ncsc_kr_records` serves it, and the answer's method and note say it is a national
+  authority's record, not a vendor advisory, naming NCSC's attribution, the original link and NCSC's conditions.
+  The note never carries NCSC's title (a note's sentences fold its non-breaking spaces and split at ". "): the
+  title is whole in `data.authority_record`.
+- No tool, prompt or resource is added or removed, and no input changes: one optional output key, and one more
+  vendor slug `get_vendor_advisory` answers as an authority's record.
+
 ## 3.2.8 — 2026-11-30
 
 Four more national authorities in `get_cve`: TWCERT/CC's Taiwan Vulnerability Notes (#3501), JPCERT/CC's
