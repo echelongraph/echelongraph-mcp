@@ -91,10 +91,16 @@ export async function stubApi() {
 /** dist/http.js exactly as the image starts it, with production's settings but for the API it calls, a per-client
  *  limit this one client cannot reach, and `extra`. `nodeFlags`: more node flags after the image's (--trace-gc: then
  *  maxLiveMb() is the most V8 found live after a full collection, from its trace lines). `entry`: another build's
- *  http.js (a control's). */
-export async function startServer(apiBase, extra = {}, { nodeFlags = [], entry = HTTP_ENTRY } = {}) {
+ *  http.js (a control's). `noCore`: a server V8 may end (a control's) is started under a core-file limit of 0, so its
+ *  abort writes no core file where the limit this suite runs under allows one (a container's often does: about 790 MB
+ *  each, in the package directory). */
+export async function startServer(apiBase, extra = {}, { nodeFlags = [], entry = HTTP_ENTRY, noCore = false } = {}) {
   const env = { ...process.env, PORT: "0", ECHELONGRAPH_API_BASE: apiBase, MCP_RATE_LIMIT_PER_MIN: "100000", ECHELONGRAPH_API_TIMEOUT_MS: "120000", ...extra };
-  const proc = spawn(process.execPath, [...imageNodeFlags(), ...nodeFlags, entry], { env, stdio: ["ignore", "pipe", "pipe"] });
+  const argv = [...imageNodeFlags(), ...nodeFlags, entry];
+  // sh execs node in its own place: the same process, its pipes and its signals.
+  const proc = noCore && process.platform !== "win32"
+    ? spawn("/bin/sh", ["-c", 'ulimit -c 0 && exec "$@"', "sh", process.execPath, ...argv], { env, stdio: ["ignore", "pipe", "pipe"] })
+    : spawn(process.execPath, argv, { env, stdio: ["ignore", "pipe", "pipe"] });
   let maxLive = 0;
   const exited = new Promise((resolve) => proc.once("exit", (code, signal) => resolve({ code, signal })));
   let stderr = "";

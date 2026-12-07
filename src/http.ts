@@ -296,6 +296,17 @@ function releaseParse(held: Held): void {
   held.parseClosed = true;
   for (const h of held.parse.splice(0)) parseBudget.release(h);
 }
+// #3381 (3.2.12): a request's parse holds go back a turn of the event loop after it has unwound (serveMcpTimed's
+// finally), not in the promise job in which its work settled. What its tool call parsed is still reachable in that job:
+// the tool's handler resumes after the work it held (runtime.ts holdRequest), and the SDK then writes or drops its
+// answer, in promise jobs queued behind it, each holding the call's arguments. A waiter let in by the release parsed its
+// body in those same jobs, beside them. Measured with test/http-parse-budget-review.test.mjs case 1's sets (a 29 MB
+// check_sbom document stopped at its deadline, 28 waiting bodies) under atomic marking on Node 24: 95.4 MB live in 6 of
+// 6 runs, that document and the 20 bodies let into its room reachable at once (a heap snapshot taken at the release
+// finds it held by a queued promise job's context), 95.7 MB in 1 of 3 on Node 22 (the image's); 61 to 72 MB once the
+// release waits for this. setImmediate runs only once every promise job already queued, and each job those queue, has
+// run. 3.2.11's release run failed on it (89.1 MB, the test's bound 85).
+const drainedTurn = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
 // #3381: room in the parse budget for `bytes` more (runtime.ts reserveParse, from a tool), held until the tool keeps
 // less of it or the request ends. What the request already holds counts: a reservation that with it would pass the whole
 // budget can never be granted, whatever else ends, so it is refused at once, never waited for (#3381's review). #3381's
@@ -637,6 +648,8 @@ async function serveMcpTimed(
     }
   } finally {
     releaseSlot(held);
+    // Once the jobs its work's settling queued have run (drainedTurn, above): only then is what it parsed unreachable.
+    await drainedTurn();
     releaseParse(held);
   }
 }

@@ -17,7 +17,7 @@
       ]
     }
   ],
-  "version": "3.2.11",
+  "version": "3.2.12",
   "remotes": [
     {
       "type": "streamable-http",
@@ -28,7 +28,7 @@
     {
       "registryType": "npm",
       "identifier": "echelongraph-mcp",
-      "version": "3.2.11",
+      "version": "3.2.12",
       "transport": {
         "type": "stdio"
       },

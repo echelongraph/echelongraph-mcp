@@ -6,7 +6,9 @@ with a provenance attestation by the release workflow of
 [github.com/echelongraph/echelongraph-mcp](https://github.com/echelongraph/echelongraph-mcp),
 from the commit tagged `v<version>`.
 
-## 3.2.11 — 2026-12-07
+## 3.2.12 — 2026-12-07
+
+3.2.11 was tagged but never published: its Release run failed a memory test on Node 24 (fixed here); 3.2.12 carries the same changes plus that fix.
 
 A sixth fix-status state, `cna_stated`: the CVE record's CNA's own affected ranges, relayed as the
 record's statement, credited to the CNA, and never a fix claim (#3421). `get_vendor_advisory` reads a
@@ -70,6 +72,17 @@ as it has KISA KNVD (#3878), and `cve_intel` names one more section it does not 
 - **Listings.** The public repository's `listings/README.md` carries the status table of the listing check
   run after 3.2.10 (2026-12-06), and `listings/docker/server.yaml` the Docker catalog pin of v3.2.10
   (`c7575c3bafd7`), both recorded after that release.
+- **The hosted endpoint gives a request's parse holds back once the turn has drained (#3381).** It gave
+  them back in the promise job in which the request's work settled, while the tool's handler and the SDK,
+  resuming in the jobs after it, still held the call's parsed arguments; requests waiting for that room
+  were let in and parsed their bodies beside them. On Node 24, a 29 MB `check_sbom` document stopped at its
+  deadline and the 20 waiting bodies let into its room were reachable at once: 95.4 MB live (atomic
+  marking) in 6 of 6 runs of the test's layout, past its bound of 85 MB, where the budget holds it to 61 to
+  72 MB. The holds now go back on the next turn of the event loop (`setImmediate`), once those jobs have
+  run. `test/http-parse-budget-review.test.mjs` case 1 now reads V8's live heap with atomic collections, so
+  it measures what is reachable whatever the GC's schedule, with a control (a budget that lets both sets in
+  and holds them at once) read past the bound. The npm package's stdio server does not use the parse budget
+  and is unchanged.
 - No tool, prompt or resource is added or removed, and no input changes: one state and one optional key in
   `fix_status`, one optional key in `get_vendor_advisory`'s data, and description and note text.
 

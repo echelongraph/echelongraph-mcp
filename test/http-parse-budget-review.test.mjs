@@ -6,6 +6,17 @@
 //      budget, each sleeping on the API's 429 past its deadline, and 28 small bodies waiting for room. The holds now go
 //      back as the request unwinds: the process lives, and V8's live heap after a full collection stays where the
 //      budget puts it (63 to 68 MB measured, where the old release reached 95 to 102 MB).
+//      3.2.11's release run failed here on Node 24 (89.1 MB, twice) where 3.2.10's had passed, its own changes no cause
+//      of it (3.2.10's tree read 86.2 and 87.2 MB on Node 24 under other GC schedules, V8's --stress-marking). The holds
+//      went back in the promise job in which the request's work settled, while the tool's handler and the SDK, resuming
+//      in the jobs after it, still held the call's arguments (http.ts drainedTurn): the waiters let in parsed beside the
+//      29 MB document. Whether a full collection fell in those milliseconds was the GC's schedule, which differs from
+//      machine to machine (a 4-CPU machine read 72 to 74 MB in 12 runs, the release's runner 89.1), and under
+//      incremental marking what V8 counts live also holds what died, or was allocated, while marking ran. Each run's
+//      collections are now atomic (--no-incremental-marking, GC_FLAGS below), so what V8 finds live is exactly what is
+//      reachable then: 3.2.11 read 95.4 MB in 6 of 6 runs on Node 24 (95.7 in 1 of 3 on Node 22; on Node 20 the SDK's
+//      jobs ran before the release), and 61 to 72 MB once the holds wait for the turn to drain. A CONTROL, this build
+//      with a budget that lets both sets in at once, is read past the bound.
 //   2. One waiter that did not fit held every request behind it (a tools/list waited 9.4 s). Now one that fits passes it.
 //   3. And that waiter is not starved: once it has waited BUDGET_STARVE_MS, a large one that fits is taken only beside
 //      its room, so it reaches the API before one that came after it.
@@ -17,7 +28,9 @@
 //      but for what the answer keeps (through round 3 it was held for the whole API phase, and the second was refused).
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import http from "node:http";
+import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { PKG_DIR } from "./server-under-test.mjs";
@@ -123,6 +136,54 @@ const nestedLock = (n, distinct) =>
     2,
   );
 
+// Case 1's server flags beside the image's: --trace-gc, whose Mark-Compact lines startServer reads (maxLiveMb), and
+// atomic collections, so that what each line finds live is exactly what is reachable at that moment (the header, 1).
+// The image's own flags, its heap's bounds, are kept: the budgets are a share of its heap limit.
+const GC_FLAGS = ["--trace-gc", "--no-incremental-marking"];
+// What case 1 holds the most V8 finds live after a full collection to: the old release reached 95 to 102 MB, 3.2.11
+// 95.4 MB (atomic, Node 24), each with one set's memory held beside the other's; this build 61 to 72 MB.
+const LIVE_BOUND_MB = 85;
+// The node_modules this package's dist/ resolves its dependencies from: its own, or one above it.
+function nodeModulesOf(from) {
+  for (let d = from; ; d = path.dirname(d)) {
+    const dir = path.join(d, "node_modules");
+    if (fs.existsSync(path.join(dir, "@modelcontextprotocol", "server", "package.json"))) return dir;
+    assert.notEqual(path.dirname(d), d, `no node_modules holding @modelcontextprotocol/server at or above ${from}`);
+  }
+}
+// CONTROL for case 1: this build with an in-flight budget of twice the image's share (dist/parseBudget.js's
+// INFLIGHT_MIB_AT_IMAGE 80, not 40), so the waiting set is let in beside the deadline set while the deadline set still
+// holds its room: both sets' memory held at once (case 1's control keeps each held until it stops the instance). It is
+// in a directory of its own beside a link to this package's node_modules; remove() unlinks the link before removing the
+// directory.
+// Not a control that gives the holds back a moment early (3.2.11's way, drainedTurn's call taken out, or the old
+// release's, at the deadline): the two sets then overlap for some milliseconds only, and whether a full collection
+// falls in them is the GC's schedule (on Node 24, the deadline's way read 98.4 MB in 1 of 3 runs, 73.7 and 73.9 in the
+// others; 3.2.11's, 95.4 in 6 of 6, and in none on Node 20, whose jobs ran before the release). Case 1's own runs are
+// what reads 3.2.11's way, on Node 24 as the release's run is.
+function controlBuild() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "eg-parse-budget-control-"));
+  const link = path.join(dir, "node_modules");
+  const remove = () => {
+    if (fs.lstatSync(link, { throwIfNoEntry: false })) fs.unlinkSync(link);
+    fs.rmSync(dir, { recursive: true, force: true });
+  };
+  try {
+    fs.cpSync(path.join(PKG_DIR, "dist"), path.join(dir, "dist"), { recursive: true });
+    fs.copyFileSync(path.join(PKG_DIR, "package.json"), path.join(dir, "package.json"));
+    fs.symlinkSync(nodeModulesOf(PKG_DIR), link, "dir");
+    const budget = path.join(dir, "dist", "parseBudget.js");
+    const text = fs.readFileSync(budget, "utf8");
+    const share = "const INFLIGHT_MIB_AT_IMAGE = 40;";
+    assert.equal(text.split(share).length - 1, 1, `dist/parseBudget.js does not declare "${share}" once: re-aim this control`);
+    fs.writeFileSync(budget, text.replace(share, "const INFLIGHT_MIB_AT_IMAGE = 80;"));
+    return { entry: path.join(dir, "dist", "http.js"), remove };
+  } catch (e) {
+    remove();
+    throw e;
+  }
+}
+
 describe("#3381's review: the parse budget, on each way the review found it failing", { skip: IMAGE_SKIP, concurrency: false, timeout: 900_000 }, () => {
   let stub;
   before(async () => {
@@ -140,23 +201,61 @@ describe("#3381's review: the parse budget, on each way the review found it fail
     const sd = smallDense();
     const wEst = 28 * B.scanJson(Buffer.from(sd)).estimate;
     assert.ok(B.scanJson(Buffer.from(g[0])).estimate <= IMAGE.PARSE_BUDGET_BYTES && gEst > 0.95 * IMAGE.INFLIGHT_BUDGET_BYTES && wEst > 0.95 * IMAGE.INFLIGHT_BUDGET_BYTES, `G ${gEst}, W ${wEst}`);
-    for (let run = 1; run <= 2; run++) {
-      const srv = await startServer(stub.base, { MCP_REQUEST_TIMEOUT_MS: String(DEADLINE), ECHELONGRAPH_API_TIMEOUT_MS: "15000" }, { nodeFlags: ["--trace-gc"] });
+    // One round: the deadline set, the waiting set 500 ms before its deadline; the process lives. Answers the most V8
+    // found live after a full collection.
+    const round = async (what) => {
+      const srv = await startServer(stub.base, { MCP_REQUEST_TIMEOUT_MS: String(DEADLINE), ECHELONGRAPH_API_TIMEOUT_MS: "15000" }, { nodeFlags: GC_FLAGS });
       stub.state.retryAfter = 45;
       try {
         const G = g.map((b) => slowPost(srv.port, b, 800, 1600));
         await sleep(DEADLINE - 500);
         const W = Array.from({ length: 28 }, () => post(srv.port, sd));
         for (let i = 0; i < 40 && srv.alive(); i++) await sleep(100);
-        await assertAlive(srv, `run ${run}: the deadline set and the waiting set (live after a full collection at most ${srv.maxLiveMb()} MB)`);
-        assert.ok(srv.maxLiveMb() > 0, "no --trace-gc line was read: re-aim this test");
-        assert.ok(srv.maxLiveMb() < 85, `run ${run}: ${srv.maxLiveMb()} MB live after a full collection: the deadline set's memory and the waiting set's were held at once`);
+        await assertAlive(srv, `${what}: the deadline set and the waiting set (live after a full collection at most ${srv.maxLiveMb()} MB)`);
+        assert.ok(srv.maxLiveMb() > 0, `${what}: no --trace-gc line was read: re-aim this test`);
         await Promise.all([...G, ...W]);
-        assert.ok(srv.access().some((l) => l.refused === "timeout"), "no request reached its deadline: re-aim this test");
+        assert.ok(srv.access().some((l) => l.refused === "timeout"), `${what}: no request reached its deadline: re-aim this test`);
+        return srv.maxLiveMb();
       } finally {
         stub.state.retryAfter = null;
         await srv.stop();
       }
+    };
+    for (let run = 1; run <= 2; run++) {
+      const live = await round(`run ${run}`);
+      assert.ok(live < LIVE_BOUND_MB, `run ${run}: ${live} MB live after a full collection: the deadline set's memory and the waiting set's were held at once`);
+    }
+    // CONTROL: the same two sets on controlBuild's budget, which lets the waiting set in beside the deadline set, each
+    // held until the instance is stopped (a deadline of 60 s; the deadline set sleeping on the API's 429, the waiting
+    // set's calls held at the API), so they are held at once however late either comes: read past the bound, whether or
+    // not V8 then ends the process, as it ended the old release's in 3 of 22 runs. Started with noCore, so an abort
+    // writes no core file. Measured: 102.9 to 106.8 MB read, then V8's abort, in 5 of 5 runs on Node 20 and 24. A
+    // control held only until the deadline set's deadline read 56.9 and 80.7 MB in two runs of the suite on a loaded
+    // machine: the waiting set came after that deadline, or was answered first.
+    const control = controlBuild();
+    let srv;
+    let posts = [];
+    try {
+      srv = await startServer(stub.base, { MCP_REQUEST_TIMEOUT_MS: "60000", ECHELONGRAPH_API_TIMEOUT_MS: "60000" }, { nodeFlags: GC_FLAGS, entry: control.entry, noCore: true });
+      stub.state.retryAfter = 45;
+      stub.hold();
+      const open = stub.state.open;
+      posts = g.map((b) => slowPost(srv.port, b, 800, 1600));
+      await sleep(DEADLINE - 500);
+      posts.push(...Array.from({ length: 28 }, () => post(srv.port, sd)));
+      // Every call of both sets at the API (each set's memory then held), or the process ended.
+      for (const t = Date.now(); stub.state.open - open < g.length + 28 && srv.alive() && Date.now() - t < 60_000; ) await sleep(50);
+      await sleep(500);
+      const reached = stub.state.open - open;
+      const alive = srv.alive();
+      assert.ok(!alive || reached >= g.length + 28, `control: ${reached} of ${g.length + 28} calls reached the API in 60 s: re-aim this control`);
+      assert.ok(srv.maxLiveMb() >= LIVE_BOUND_MB, `control: ${srv.maxLiveMb()} MB live after a full collection with both sets held at once (the process ${alive ? "lived" : "ended"}): the bound no longer sees one set's memory held beside the other's`);
+    } finally {
+      stub.state.retryAfter = null;
+      await srv?.stop();
+      stub.release();
+      await Promise.all(posts);
+      control.remove();
     }
   });
 
