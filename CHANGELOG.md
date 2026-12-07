@@ -6,6 +6,11 @@ with a provenance attestation by the release workflow of
 [github.com/echelongraph/echelongraph-mcp](https://github.com/echelongraph/echelongraph-mcp),
 from the commit tagged `v<version>`.
 
+## 3.2.13 — 2026-12-07
+
+- README: a 42-second setup video (no sound) at the top shows the hosted endpoint added in Claude and
+  Claude Code with no API key, and what the server returns for CVE-2021-44228. No code or tool changes.
+
 ## 3.2.12 — 2026-12-07
 
 3.2.11 was tagged but never published: its Release run failed a memory test on Node 24 (fixed here); 3.2.12 carries the same changes plus that fix.

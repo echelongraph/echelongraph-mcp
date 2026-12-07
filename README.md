@@ -1,5 +1,12 @@
 # EchelonGraph MCP server
 
+https://github.com/user-attachments/assets/8387b9d1-6ae7-4be3-ada4-d3e3a58e3ce3
+
+*Setup demo, 42 seconds, no sound: adding `https://mcp.echelongraph.io/mcp` as a custom
+connector in Claude, or with one command in Claude Code, with no API key; then what the server
+returns for CVE-2021-44228. If no player shows above,
+[open the video](https://github.com/user-attachments/assets/8387b9d1-6ae7-4be3-ada4-d3e3a58e3ce3).*
+
 **CVE and internet-exposure data** for Claude, Cursor, VS Code, Cline, and any
 [MCP](https://modelcontextprotocol.io) client, straight from
 [EchelonGraph](https://echelongraph.io)'s free public feed.
