@@ -1240,6 +1240,33 @@ for (const era of ERAS) {
       for (const r of [on, failedRead]) assertTextIsStructure("cve_intel left out", r);
     });
 
+    it("cve_intel: the note names enrichment_quality as not relayed only when the answer carried it (#4044)", async (t) => {
+      const added = ["CVE-2099-36742", "CVE-2099-36743"].map(ENRICH);
+      for (const k of added) assert.ok(!(k in ANSWERS), `${k} is already a fixture`);
+      t.after(() => { for (const k of added) delete ANSWERS[k]; });
+      // On: /enrichment serves enrichment_quality. It is named, and nothing of it is relayed.
+      ANSWERS[ENRICH("CVE-2099-36742")] = {
+        ...LOG4SHELL_ENRICHMENT,
+        enrichment_quality: { cve_org_published_at: "2021-12-10T00:00:00Z", rejected: false, fields: [{ field: "cwe", label: "Weakness (CWE)", held: true, sources: ["nvd"], first_held_at: null }], cvss_comparison: [] },
+      };
+      // Its read failed: absent, and named by failed_sections, not as not relayed.
+      ANSWERS[ENRICH("CVE-2099-36743")] = { ...LOG4SHELL_ENRICHMENT, failed_sections: ["enrichment_quality"] };
+
+      const on = await call("cve_intel", { cve_id: "CVE-2099-36742" });
+      assert.deepEqual(on.structuredContent.coverage.sections_left_out, ["vendor_advisories", "patches", "ai", "trending", "historical_incidents", "enrichment_quality"]);
+      assert.ok(noteOf(on).includes("Not relayed from the answer: vendor_advisories, patches, ai, trending, historical_incidents and enrichment_quality."), noteOf(on));
+      assert.ok(!("enrichment_quality" in on.structuredContent.data), "enrichment_quality is not relayed");
+      assert.doesNotMatch(JSON.stringify(on), /Weakness \(CWE\)/, "nothing of enrichment_quality is relayed");
+
+      const failedRead = await call("cve_intel", { cve_id: "CVE-2099-36743" });
+      const fn = noteOf(failedRead);
+      assert.deepEqual(failedRead.structuredContent.coverage.sections_failed, ["enrichment_quality"]);
+      assert.deepEqual(failedRead.structuredContent.coverage.sections_left_out, ["vendor_advisories", "patches", "ai", "trending", "historical_incidents"]);
+      assert.ok(fn.includes("The API could not read enrichment_quality (failed_sections): it is left out of data, and the absence is not a finding of none."), fn);
+      assert.doesNotMatch(fn.split("Not relayed from the answer:")[1] ?? "", /enrichment_quality/, fn);
+      for (const r of [on, failedRead]) assertTextIsStructure("cve_intel left out", r);
+    });
+
     it("cve_intel: an API older than #2720 — no exploits_total, no failed_sections — is worded as such", async () => {
       const full = await call("cve_intel", { cve_id: "CVE-2099-27301" });
       assert.equal(full.structuredContent.coverage.sections_failed, null);

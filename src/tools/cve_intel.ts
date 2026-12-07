@@ -6,7 +6,8 @@
 // (core-backend cve/handler.go GetBlastRadius), and this server makes no request but a read.
 //
 // The relay is a cut, like exposure_radar's. /enrichment also serves vendor_advisories, patches,
-// ai (generated summaries), trending, historical_incidents and, while it is on, source_timeline;
+// ai (generated summaries), trending, historical_incidents and, while each is on, source_timeline and
+// enrichment_quality;
 // this tool relays only the sections it can label — cwes, exploits with their counts,
 // affected_packages, fixed_versions and timeline — and the note names what it left out. Within
 // those, nothing is rewritten: each relayed section is the API's own value, except timeline, cut
@@ -116,14 +117,16 @@ const RELAYED_KEYS = [
   "timeline_count_30d",
 ] as const;
 // The /enrichment sections this tool does not relay, named in the note and in
-// coverage.sections_left_out. source_timeline (#3672 item d) is served by /enrichment and not
-// described by this tool's schema yet.
-const LEFT_OUT = ["vendor_advisories", "patches", "ai", "trending", "historical_incidents", "source_timeline"] as const;
+// coverage.sections_left_out. source_timeline (#3672 item d) and enrichment_quality (#4044, each
+// field's held state, stored source and recorded time) are served by /enrichment and not described
+// by this tool's schema yet.
+const LEFT_OUT = ["vendor_advisories", "patches", "ai", "trending", "historical_incidents", "source_timeline", "enrichment_quality"] as const;
 // The sections of LEFT_OUT an answer may not carry, named only when it does. The other five are in
 // every /enrichment answer (core-backend cve/handler_enrichment.go serves them without omitempty);
 // source_timeline is absent while SOURCE_TIMELINE_ENABLED is off and when its read failed
-// (failed_sections then names it), and a section the answer did not send is not "not relayed".
-const LEFT_OUT_WHEN_CARRIED: ReadonlySet<string> = new Set(["source_timeline"]);
+// (failed_sections then names it), enrichment_quality likewise with ENRICHMENT_QUALITY_ENABLED, and a
+// section the answer did not send is not "not relayed".
+const LEFT_OUT_WHEN_CARRIED: ReadonlySet<string> = new Set(["source_timeline", "enrichment_quality"]);
 // Per-CVE row limits of the API (core-backend cve/enrichment_store.go): a list this long may be cut.
 const API_ROW_LIMIT: Partial<Record<ListName, number>> = { exploits: 10, affected_packages: 50, fixed_versions: 200, timeline: 100 };
 const TIMELINE_RELAYED = 20;

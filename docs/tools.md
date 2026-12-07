@@ -160,8 +160,10 @@ carries the derived text (`description_withheld` true); a withheld title is the 
 (`title_withheld`). `description_excerpted` and `title_excerpted` say whether the field served
 differs from IPA's in any way, and a reference is its URL alone — IPA's source label, free-text
 identifier and title are never served. Each record also carries `echelongraph_url`, EchelonGraph's own page
-of the record (`https://echelongraph.io/pulse/vendor-advisories/jvn/<JVNDB id>`, which only answers for a
-record naming at least one CVE and shows the record as `authority_records` does), beside IPA's `url`. A
+of the record (`https://echelongraph.io/pulse/vendor-advisories/jvn/<JVNDB id>`, which shows the record
+as `authority_records` does and answers for a record naming at least one CVE EchelonGraph holds that is
+not rejected, and for a record naming no such CVE only where EchelonGraph has cleared JVN iPedia for it),
+beside IPA's `url`. A
 JVNDB ID in `aliases` carries the same attribution. A JVNDB ID
 (JVNDB-2026-000172) may be passed as `get_cve`'s `cve_id` only while EchelonGraph displays JVN
 iPedia's data; the record's `resolved_from` then names source `jvn_ipedia` with the same
@@ -172,8 +174,9 @@ While EchelonGraph displays TWCERT/CC's TVN data, the record's `tvn_records` hol
 Taiwan Vulnerability Notes (TVN) that name the CVE, each credited "Source: TWCERT/CC TVN" with a
 link to the record's own page on www.twcert.org.tw (`url`), where TWCERT/CC's full advisory is, and
 `echelongraph_url`, EchelonGraph's own page of the record
-(`https://echelongraph.io/pulse/vendor-advisories/twcert/<TVN id>`, which only answers for a record
-naming at least one CVE), its `language` the language of the page its values were read from (`en` or
+(`https://echelongraph.io/pulse/vendor-advisories/twcert/<TVN id>`, which answers for a record naming
+at least one CVE EchelonGraph holds that is not rejected, and for a record naming no such CVE only where
+EchelonGraph has cleared TWCERT/CC for it), its `language` the language of the page its values were read from (`en` or
 `zh-Hant`) and `translated` false. Each carries the record's identifiers and structured values alone:
 `id` (TVN-), `cve_ids`, `cvss` (each `{ cve_id, score, severity, version, vector }`, `cve_id` set on a
 record of several CVEs), `public_date` and `page_date` (YYYY-MM-DD), and `credit` (the Credit field,
@@ -220,8 +223,12 @@ passed as `get_cve`'s `cve_id` only while EchelonGraph displays TWCERT/CC's TVN 
 
 Three more national authorities' records reach `get_cve`'s record, each only while EchelonGraph
 displays that authority's data, per CVE, and on each record's own
-EchelonGraph page (`https://echelongraph.io/pulse/vendor-advisories/<slug>/<id>`), which only answers
-for a record naming at least one CVE EchelonGraph holds that is not rejected (no list, export or search row carries them), and each relayed
+EchelonGraph page (`https://echelongraph.io/pulse/vendor-advisories/<slug>/<id>`), which answers
+for a record naming at least one CVE EchelonGraph holds that is not rejected, and for a record naming no
+such CVE only where EchelonGraph has cleared that authority for it (for example KISA KNVD, whose grant
+allows it), `get_vendor_advisory`'s `cve_page_ids` then empty (no list, export or search row carries
+them). Which authorities are cleared, and from when, is EchelonGraph's licence decision per authority
+(#3878), and it can change with no new version of this server. Each is relayed
 as the API serves it, in the authority's language and never translated (`translated` false), with
 `echelongraph_url`, that page (slug `jpcert`, `cert-at` or `knvd`; the id JPCERT/CC's at260035 or
 wr261126#1, a CERT.at warning's `<year>/<month>/<slug>`, a KNVD post's feed and post id,
@@ -286,7 +293,7 @@ non-breaking spaces): the title is whole in `data.authority_record`.
 `advisory_id` the record's id (for `twcert`, a TVN id; for `jvn`, a JVNDB id; for `ncsc-kr`, a board id such as
 BBSCTT00223476), its `data.authority_record` is
 the record exactly as the key above, `tvn_records`, (for JVN iPedia) `authority_records` or `ncsc_kr_records` serves it; for `twcert`, `data.authority_records` holds every TVN
-record served under the id that names at least one CVE EchelonGraph holds that is not rejected (TWCERT/CC has used a TVN id for more than one record), `authority_record`
+record served under the id that names at least one CVE EchelonGraph holds that is not rejected (one naming no such CVE only where EchelonGraph has cleared TWCERT/CC for it; TWCERT/CC has used a TVN id for more than one record), `authority_record`
 the first, and the note gives EchelonGraph's count of them, never one of TWCERT/CC's. It is a national authority's record, not a vendor advisory: the answer's `method` says so,
 its note names the authority's credit, the original `url` and `echelongraph_url`, and
 `coverage.vendor_window` is null. Its `advisory_id` and `vendor_advisory_id` are the authority's own
@@ -295,8 +302,8 @@ record id, and it carries none of a vendor advisory's other fields (no title, se
 must be the id in the shape the authority writes it (a CERT.at key up to 220 characters, as
 core-backend and the site take it), else the call is `invalid_input` and nothing is asked. While
 EchelonGraph does not display that authority's data, holds no such record, or the record names no CVE
-EchelonGraph holds that is not rejected, the read is a 404, as for an
-advisory no vendor holds.
+EchelonGraph holds that is not rejected and EchelonGraph has not cleared that authority for such a
+record, the read is a 404, as for an advisory no vendor holds.
 
 ## What `patch_available` says
 

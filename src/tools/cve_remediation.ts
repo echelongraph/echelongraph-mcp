@@ -43,7 +43,7 @@ import * as z from "zod";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { ANNOTATIONS, CVE_ID, SHOWN_BASE, api, badInput, checked, crashed, envelopeSchema, failed, failure, field, NOT_A_FINDING, okHead, opt, strAt, succeeded, type ToolResult } from "../index.js";
 import { answering, FULL_ARG, TEXT_BUDGET_DESCRIPTION, type DataCut, type RowKeep, type TextCut } from "../textBudget.js";
-import { fixStatusSchema } from "../fixStatus.js";
+import { cnaRangeWhat, fixStateHedge, fixStatusSchema } from "../fixStatus.js";
 import { ROW_ECHELONGRAPH_URL_FIELD, withOurPage } from "../authorityRecords.js";
 import { blankUnreadableDisputes, clipDisputeNote, disputeNote, fixedInDisputeSchema, isDispute, isUnreadDispute, unreadDisputesSentence, versionEvidenceSchema } from "../fixedInDispute.js";
 import { MATCH_HEADERS } from "./check_affected.js";
@@ -472,22 +472,69 @@ function branchSentence(rows: unknown[]): string {
   return `${rule} ${ONE_PACKAGE_RULE("Entries")}: here ${few}.`;
 }
 
-// fix_status's sentence: what the API's rule says, relayed. Nothing about the fix is inferred here.
-function fixStatusSentence(cve: string, fs: unknown): string | null {
+// #3421 final review (LOW b): the reader's step after the CNA's statement (cna_stated), as CVE Pulse pages word it
+// (marketing-site lib/cveRemediation.ts CNA_RANGE_CONFIRM, CNA_RANGE_CONFIRM_NO_VENDOR): "in the vendor's advisory"
+// only where the answer relayed may hold one; "with the vendor" where it holds none (#3056's rule: no vendor advisory is
+// named where none is held).
+const CNA_RANGE_CONFIRM = "confirm in the vendor's advisory that the release you need is available before relying on it";
+const CNA_RANGE_CONFIRM_NO_VENDOR = "confirm with the vendor that the release you need is available before relying on it";
+
+/**
+ * #3421 final review (LOW b): whether the answer relayed holds a vendor advisory for the CVE, read as CVE Pulse pages
+ * read it under #3056 (app/pulse/[id]/page.tsx vendorAdvisoryOnRecord), from what this answer carries: true where
+ * vendor_remediations lists an advisory or CISA's KEV lists the CVE (its entry points at the vendor's instructions);
+ * false only where vendor_remediations was read (an array, in no failed_sections, which the answer carries) and lists
+ * none and the CVE is not KEV-listed; null where it cannot be told, and the wording then is the page's default (the
+ * vendor's advisory). The page also counts a record reference tagged Vendor Advisory on the vendor's host, which this
+ * answer does not carry, so the tool may say "with the vendor" where the page names the advisory: the weaker step,
+ * true either way.
+ */
+function vendorAdvisoryHeld(d: unknown): boolean | null {
+  if (field(field(d, "cisa"), "kev_listed") === true) return true;
+  const rows = arr(field(d, "vendor_remediations"));
+  if (rows === null) return null;
+  if (rows.length > 0) return true;
+  const reported = strs(field(d, "failed_sections"));
+  return reported !== null && !reported.includes("vendor_remediations") ? false : null;
+}
+
+// fix_status's sentence: what the API's rule says, relayed. Nothing about the fix is inferred here. vendorHeld is
+// vendorAdvisoryHeld's answer, for cna_stated's step.
+function fixStatusSentence(cve: string, fs: unknown, vendorHeld: boolean | null = null): string | null {
   if (fs === null || fs === undefined) return null;
   const state = strAt(fs, "state");
   if (!state) return null;
   const basis = strAt(fs, "basis");
   const unread = Array.isArray(field(fs, "unread_inputs")) ? (field(fs, "unread_inputs") as unknown[]).filter((x): x is string => typeof x === "string") : [];
-  const why = state === "none_confirmed" ? ", which is not a finding that no fix exists" : "";
+  // #3421 (2026-12-06): cna_stated is the CVE record's CNA's statement, not a fix: no fix is on record, which is not a
+  // finding that none exists either (fixStateHedge, the same in get_cve's remediation summary note).
+  const why = fixStateHedge(state);
   const notRead = unread.length ? `; it rests without ${listed(unread)}, which the API could not read (unread_inputs)` : "";
   // #3076, third pass: what vendor_fix_released evidence is, so "available" is not read as more
   // than it says. Relayed from the field the API set, nothing inferred.
   const released = field(fs, "vendor_released");
+  // #3421 (2026-12-06): what cna_stated is: the CVE record's CNA, attributed by the name the API gives, lists versions
+  // its record does not call affected, each as the record writes it. The record's statement, relayed, never a fix
+  // claim; the release is the vendor's to confirm, in its advisory where the answer may hold one (CNA_RANGE_CONFIRM),
+  // else with the vendor (CNA_RANGE_CONFIRM_NO_VENDOR, #3421 final review). Nothing inferred. #3421 review, round 7: in
+  // the page's words (cnaRangeWhat): "in its affected ranges the first versions …" only where every one is a range's
+  // less_than, never of a version the record's own entry calls unaffected.
+  const range = field(fs, "cna_range");
+  const rangeCNA = strAt(range, "cna");
+  const rangeWhat = cnaRangeWhat(range);
+  // #3421 review, round 3: the CNA has other entries calling versions affected that this list does not cover. A fact
+  // about the list (round 6: never what the vendor's advisory says; round 7: never that the record names no bound for
+  // them, since not_covered also counts a concrete less_than the rule declined, CVE-2023-24488's 13.1-45.61).
+  const notCovered = field(range, "not_covered");
+  const partial = typeof notCovered === "number" && notCovered > 0
+    ? `; the record also calls other versions affected that this list does not cover (not_covered ${notCovered})`
+    : "";
   const qualifier =
     released !== null && released !== undefined && typeof released === "object"
       ? `; the vendor states a fix is released, but the CVE record names no fixed version (vendor_released), so the fixed release is the vendor advisory's to name`
-      : "";
+      : range !== null && range !== undefined && typeof range === "object"
+        ? `; the CVE record's CNA${rangeCNA ? `, ${rangeCNA},` : ""} lists ${rangeWhat.what} (cna_range), ${rangeWhat.one ? "as the record writes it" : "each as the record writes it"}${partial}; that is the record's statement, not a confirmed fix: ${vendorHeld === false ? CNA_RANGE_CONFIRM_NO_VENDOR : CNA_RANGE_CONFIRM}`
+        : "";
   return `fix_status for ${cve} is ${state}${basis ? ` (basis ${basis})` : ""}, the API's fix-status rule${why}${qualifier}${notRead}.`;
 }
 
@@ -604,7 +651,7 @@ export async function cveRemediation(args: CveRemediationArgs): Promise<ToolResu
     }
 
     const said: string[] = [];
-    const fixSaid = fixStatusSentence(cve, field(d, "fix_status"));
+    const fixSaid = fixStatusSentence(cve, field(d, "fix_status"), vendorAdvisoryHeld(d));
     if (fixSaid) said.push(fixSaid);
     if (asked) said.push(installedSentence(asked, d));
     // Round 11's final check (F1-b): named as what this tool answers, the installed version asked or the CVE.

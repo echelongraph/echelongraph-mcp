@@ -3,8 +3,8 @@
 ## Reporting a vulnerability
 
 Please report a vulnerability in this MCP server privately, by email to
-**support@echelongraph.io**. That is the contact EchelonGraph publishes for security
-reports on its [responsible-disclosure page](https://echelongraph.io/responsible-disclosure)
+**security@echelongraph.io**. That is the contact EchelonGraph publishes for security
+reports in its [vulnerability disclosure policy](https://echelongraph.io/security/disclosure-policy)
 and in its [security.txt](https://echelongraph.io/.well-known/security.txt).
 
 Please do not open a public GitHub issue for a vulnerability.
@@ -18,8 +18,8 @@ A useful report says:
 - the steps or a proof of concept that shows it.
 
 We support coordinated disclosure: tell us before you publish, and we will agree a reasonable
-remediation window with you. The full policy is at
-<https://echelongraph.io/responsible-disclosure>.
+remediation window with you. The full policy, including how quickly we first respond, is at
+<https://echelongraph.io/security/disclosure-policy>.
 
 ## Supported versions
 

@@ -97,6 +97,8 @@ import {
   authorityRecordAnswer,
   isAuthorityRecordId,
   RECORD_ID_MAX,
+  RECORD_PAGE_EXAMPLE,
+  recordPageAnswers,
   ROW_ECHELONGRAPH_URL_FIELD,
   withOurPage,
 } from "../authorityRecords.js";
@@ -567,9 +569,15 @@ const VENDOR_TEXT_WITHHELD_FIELD =
 export const VENDOR_LICENCE_FIELD =
   "The vendor's slug. Each vendor's advisory data stays under its own licence, and EchelonGraph's terms add no restriction to it: redhat, Red Hat's security advisories, © Red Hat, Inc., licensed CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/; source https://access.redhat.com/security/data); github, the GitHub Advisory Database, licensed CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/; source https://github.com/github/advisory-database); microsoft, Microsoft's own terms (its advisory pages are not copied: the facts and EchelonGraph's title are served, with a link to Microsoft's advisory where it names a CVE ID); every other vendor, that vendor's own terms. ncsc-nl is not a vendor: it is the Dutch National Cyber Security Centre (NCSC-NL), a national authority, whose CSAF advisories are served as excerpts with its permission, in the language it published them in, never translated, each row carrying source_attribution, its credit (Source: NCSC-NL) and link, which a reuse keeps.";
 // #3878 review: what get_vendor_advisory's data is for the five authority slugs, beside a vendor's advisory (in the
-// outputSchema: the description has 8 characters of #2924's headroom left).
+// outputSchema: the description has 8 characters of #2924's headroom left). Which authorities' pages answer for a
+// record naming no CVE is a clearance this server does not read, and can change with no release: none is named here
+// but KISA KNVD, as an example (authorityRecords.ts recordPageAnswers).
 const DETAIL_DATA_FIELD =
-  "The advisory. For vendor jpcert, cert-at, knvd, twcert, jvn or ncsc-kr it is a national authority's record on EchelonGraph's page of it, not a vendor advisory: advisory_id and vendor_advisory_id are the authority's own record id, authority_record (and, for twcert, authority_records) holds the record, cve_ids and known_cve_ids the CVEs it names, and it carries none of a vendor advisory's other fields: no title, severity, remediation, our_first_seen_at or rejected_cve_ids. measured_at is the record's first_seen_at, and the page answers only for a record naming at least one CVE EchelonGraph holds that is not rejected.";
+  "The advisory. For vendor jpcert, cert-at, knvd, twcert, jvn or ncsc-kr it is a national authority's record on EchelonGraph's page of it, not a vendor advisory: advisory_id and vendor_advisory_id are the authority's own record id, authority_record (and, for twcert, authority_records) holds the record, cve_ids and known_cve_ids the CVEs it names, and it carries none of a vendor advisory's other fields: no title, severity, remediation, our_first_seen_at or rejected_cve_ids. measured_at is the record's first_seen_at, and the page " +
+  recordPageAnswers("that authority") +
+  " " +
+  RECORD_PAGE_EXAMPLE +
+  ": cve_page_ids holds those of known_cve_ids that are not rejected, empty for a record naming no such CVE.";
 // #3642 round-3 review: what get_vendor_advisory's description says of a vendor whose text is withheld,
 // the last sentence of it, within the client cut and #2924's 100-character headroom under it
 // (requiredText.ts CLIENT_DESCRIPTION_CUT; test/prompts-resources.test.mjs).
@@ -836,6 +844,7 @@ function outputsOf(envelopeSchema: VendorAdvisoryKit["envelopeSchema"]) {
     data: AdvisoryRow.extend({
       description: opt(z.string()),
       known_cve_ids: opt(z.array(z.string())).describe("The CVE IDs of cve_ids that have a record in EchelonGraph's CVE feed."),
+      cve_page_ids: opt(z.array(z.string())).describe("For a national authority's record: the CVE IDs of known_cve_ids that are not rejected. Empty for a record naming no such CVE."),
       remediation: opt(z.string()).describe("The vendor's remediation as one text (the legacy field), beside remediations."),
       remediations: opt(
         z.array(

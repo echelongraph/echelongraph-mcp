@@ -247,6 +247,115 @@ const VENDOR_RELEASED = {
   },
 };
 
+// #3421 (2026-12-06): the CNA's affected ranges, served as the record's statement (state cna_stated), never a fix
+// (CVE-2023-4966, Citrix Bleed, as core-backend serves it: testdata/fix_status_fixtures.json's want_served).
+// #3421 final review (LOW b): KEV-listed, as CVE-2023-4966 is (CISA's text here is a stand-in, not CISA's entry): a KEV
+// entry points at the vendor's instructions, so the step names the vendor's advisory, as the page's does (#3056).
+const CNA_RANGE = {
+  ...NOTHING,
+  cve_id: "CVE-2023-4966",
+  cisa: { kev_listed: true, required_action: "Apply mitigations per vendor instructions.", due_date: "2023-11-08T00:00:00Z", short_description: "NetScaler ADC and Gateway contain a buffer overflow.", notes_urls: [] },
+  fix_status: {
+    state: "cna_stated", basis: "cna_affected_range", unread_inputs: [],
+    cna_range: {
+      cna: "Citrix Systems, Inc.",
+      products: [
+        { product: "NetScaler ADC", fixed: [{ branch: "14.1", less_than: "8.50" }, { branch: "13.1", less_than: "49.15" }, { branch: "13.0", less_than: "92.19" }, { branch: "13.1-FIPS", less_than: "37.164" }], fixed_total: 6 },
+        { product: "NetScaler Gateway", fixed: [{ branch: "14.1", less_than: "8.50" }, { branch: "13.1", less_than: "49.15" }, { branch: "13.0", less_than: "92.19" }], fixed_total: 3 },
+      ],
+      products_total: 2,
+    },
+  },
+};
+
+// #3421 review, round 3: CVE-2023-24488 as core-backend serves it (testdata/fix_status_fixtures.json's want_served):
+// one of six branches placed, the five others counted (not_covered).
+const CNA_RANGE_PARTIAL = {
+  ...NOTHING,
+  cve_id: "CVE-2023-24488",
+  fix_status: {
+    state: "cna_stated", basis: "cna_affected_range", unread_inputs: [],
+    cna_range: {
+      cna: "Citrix Systems, Inc.",
+      products: [{ product: "Citrix ADC and Citrix Gateway", fixed: [{ version: "13.0", less_than: "13.0-90.11" }], fixed_total: 1 }],
+      products_total: 1,
+      not_covered: 5,
+    },
+  },
+};
+
+// #3421 review, round 7: the shared fixture "#3421: an explicit unaffected entry above a lessThanOrEqual" as
+// core-backend serves it: a version the record's own entry calls unaffected, which need not be the first version it does
+// not call affected and is in no affected range, so no tool says "the first versions" or "in its affected ranges" of it
+// (the page's cnaRangeWhat drops "first" there). And one with no CNA named, a range's end beside such an entry.
+const CNA_RANGE_UNAFFECTED = {
+  ...NOTHING,
+  cve_id: "CVE-2099-77001",
+  fix_status: {
+    state: "cna_stated", basis: "cna_affected_range", unread_inputs: [],
+    cna_range: { cna: "Example CNA", products: [{ product: "Widget", fixed: [{ unaffected: "2.3.5" }], fixed_total: 1 }], products_total: 1 },
+  },
+};
+const CNA_RANGE_MIXED = {
+  ...NOTHING,
+  cve_id: "CVE-2099-77002",
+  fix_status: {
+    state: "cna_stated", basis: "cna_affected_range", unread_inputs: [],
+    cna_range: {
+      cna: null,
+      products: [
+        { product: "Widget", fixed: [{ less_than: "2.0.1" }], fixed_total: 1 },
+        { product: "Gadget", fixed: [{ unaffected: "4.1" }], fixed_total: 1 },
+      ],
+      products_total: 2,
+    },
+  },
+};
+// #3421 final review (LOW b): the step after the CNA's statement names the vendor's advisory only where the answer may
+// hold one. A vendor advisory listed (not KEV-listed): the advisory. vendor_remediations unread (in failed_sections), or
+// an answer that carries no failed_sections: it cannot be told, so the page's default (the advisory). The fixtures above
+// with nothing listed and not KEV-listed (CVE-2023-24488, CVE-2099-77001, CVE-2099-77002): "with the vendor".
+const CNA_RANGE_VENDOR = {
+  ...CNA_RANGE_UNAFFECTED,
+  cve_id: "CVE-2099-77003",
+  vendor_remediations: [adv("redhat", "RHSA-2099:7703", "parsed", [item("vendor_fix", "vendor_fix", RH_FIX, "https://access.redhat.com/errata/RHSA-2099:7703")])],
+};
+const CNA_RANGE_VENDOR_UNREAD = { ...CNA_RANGE_UNAFFECTED, cve_id: "CVE-2099-77004", failed_sections: ["vendor_remediations"] };
+const CNA_RANGE_NO_FAILED_SECTIONS = (() => {
+  const { failed_sections: _omitted, ...rest } = CNA_RANGE_UNAFFECTED;
+  return { ...rest, cve_id: "CVE-2099-77005" };
+})();
+// #3421 final review (LOW a): fix_status's description as the tools serve it (mcp-server/src/fixStatus.ts
+// FIX_STATUS_FIELD), byte for byte. Written here, not imported, so a fix claim added to the served description (a word
+// no denylist knows) turns this red, and the change is made here too, where a reviewer reads it.
+const FIX_STATUS_FIELD_PINNED =
+  "The API's fix-status rule for the CVE, the one CVE Pulse pages show: state is available (a fix is on record), fix_referenced (a reference tagged Patch, often a source commit, and no release confirmed), fix_merged (an upstream fix merged, not yet in a tagged release), none_confirmed (no fix evidence on record, which is not a finding that no fix exists), unknown (an input could not be read) or cna_stated (no fix is on record, which is not a finding that no fix exists, and the CVE record's CNA lists versions its record does not call affected, in cna_range: the record's statement, attributed, not a confirmed fix; confirm in the vendor's advisory that the release you need is available before relying on it). basis is the step of the rule that decided it; described_by is the CVE description's sentence naming the fix, solution_by the CVE record's solution sentence naming it (statement) and the CNA that wrote it (cna), stated_in_record that patch_evidence counts a fix the CVE record states with no sentence to quote, listed_in_patch_table that a fixed version or patch row is on record; unread_inputs names any input the API could not read. vendor_released (basis vendor_fix_released) is the vendor's own statement that a fix is released where the CVE record names no fixed version: its sentence, verbatim (statement, or null), never a version, so the fixed release is the vendor advisory's to name. solution_by's section is workarounds when the fix sentence is the record's workaround, not its solution. cna_range (state cna_stated, basis cna_affected_range) is what the CVE record's CNA (cna) lists in its affected ranges, per product, as the record writes it, under fixed (the field's name, not a claim): less_than, the first version past an affected range that starts at version (absent when it starts at the first version), which the record does not call affected, or, where the CNA writes the branch in version and the build in less_than (Citrix's form), the first build of the branch named in branch that the record does not call affected; or unaffected, a version the record's own entry calls unaffected above such a range. Never a version derived or joined from them; products_total and fixed_total count every one, the lists show at most 3 products and 4 versions each. not_covered (absent when none) counts the CNA's other entries calling versions affected that the listed versions do not cover, whether or not the record writes a bound for them (at least that many): the list is then not the CNA's whole statement.";
+// Every description in a JSON Schema that is fix_status's (it opens as FIX_STATUS_FIELD opens).
+const fixStatusDescriptions = (schema) => {
+  const out = [];
+  const walk = (v) => {
+    if (Array.isArray(v)) return v.forEach(walk);
+    if (v === null || typeof v !== "object") return;
+    for (const [k, x] of Object.entries(v)) {
+      if (k === "description" && typeof x === "string" && x.startsWith("The API's fix-status rule for the CVE")) out.push(x);
+      else walk(x);
+    }
+  };
+  walk(schema);
+  return out;
+};
+// #3421 review, round 7: get_cve's remediation summary with fix_status cna_stated (CVE-2023-4966's, as served).
+const CNA_RANGE_RECORD = {
+  cve_id: "CVE-2023-4966",
+  description: "Sensitive information disclosure in NetScaler ADC and NetScaler Gateway",
+  severity: "CRITICAL",
+  kev_listed: true,
+  score_assessed: true,
+  echelongraph_score: 9.4,
+  updated_at: "2026-12-01T00:00:00Z",
+  remediation: { ...SUMMARY, fix_status: CNA_RANGE.fix_status, vendor_remediation_kinds: {}, vendor_advisories: 0, vendors_not_parsed: [], kev_required_action: null, fixed_branches_count: 0, fixed_versions: [], fix_references: [] },
+};
+
 // #3663: Cisco's CSAF for cisco-sa-sg350-snmp-dos-GEFZr2Tj (CVE-2026-20185, SG350 past End of
 // Software Maintenance) tags its one remediation vendor_fix while its Summary says Cisco will not
 // release a fix. The API stores the item as kind no_fix_planned, source_category vendor_fix,
@@ -317,6 +426,14 @@ const ANSWERS = {
   [`/api/v1/public/vendor-advisories/by-cve/${RH_NOFIX_CVE}`]: RH_NOFIX_BY_CVE,
   [REM("CVE-2026-69486")]: CNA_PATCH,
   [REM("CVE-2025-20362")]: VENDOR_RELEASED,
+  [REM("CVE-2023-4966")]: CNA_RANGE,
+  [REM("CVE-2023-24488")]: CNA_RANGE_PARTIAL,
+  [REM("CVE-2099-77001")]: CNA_RANGE_UNAFFECTED,
+  [REM("CVE-2099-77002")]: CNA_RANGE_MIXED,
+  [REM("CVE-2099-77003")]: CNA_RANGE_VENDOR,
+  [REM("CVE-2099-77004")]: CNA_RANGE_VENDOR_UNREAD,
+  [REM("CVE-2099-77005")]: CNA_RANGE_NO_FAILED_SECTIONS,
+  ["/api/v1/public/cves/CVE-2023-4966"]: CNA_RANGE_RECORD,
   [REM("CVE-2099-30001")]: REJECTED,
   [REM("CVE-2099-30002")]: NOTHING,
   [REM("CVE-2099-30003")]: PARTIAL,
@@ -567,6 +684,121 @@ for (const era of ERAS) {
       assert.match(noteOf(g), /fix_status for CVE-2025-20362 is available \(basis vendor_fix_released\), the API's fix-status rule; the vendor states a fix is released, but the CVE record names no fixed version \(vendor_released\), so the fixed release is the vendor advisory's to name\./);
       // Control: a fix_status without vendor_released carries no such qualifier.
       assert.doesNotMatch(noteOf(await call("cve_remediation", { cve_id: "CVE-2026-69486" })), /vendor_released/);
+    });
+
+    it("#3421 (2026-12-06): the CNA's statement (cna_stated) is relayed whole, attributed to the CNA, never joined, never a fix", async () => {
+      const g = await call("cve_remediation", { cve_id: "CVE-2023-4966" });
+      assert.ok(!g.isError, noteOf(g));
+      assert.deepEqual(g.structuredContent.data.fix_status, CNA_RANGE.fix_status, "fix_status relayed whole, cna_range kept");
+      assert.match(noteOf(g), /fix_status for CVE-2023-4966 is cna_stated \(basis cna_affected_range\), the API's fix-status rule: no fix is on record, which is not a finding that no fix exists; the CVE record's CNA, Citrix Systems, Inc\., lists in its affected ranges the first versions its record does not call affected \(cna_range\), each as the record writes it; that is the record's statement, not a confirmed fix: confirm in the vendor's advisory that the release you need is available before relying on it\./);
+      // The served words for cna_stated never claim a fix in EchelonGraph's voice (the record's own field names aside).
+      const own = (noteOf(g).match(/fix_status for CVE-2023-4966 is cna_stated[^]*?before relying on it\./) ?? [""])[0].replace(/\(cna_range\)|\(basis cna_affected_range\)/g, "");
+      assert.ok(own.length > 100, "the cna_stated sentence is in the note");
+      for (const claim of [/fix(?:es)? (?:is|are) available/i, /\bfixed in\b/i, /\bpatched\b/i, /\breleased\b/i, /\bfixed versions?\b/i, /\bupgrade\b/i, /vendor.s advisory names/i]) {
+        assert.doesNotMatch(own, claim, `cna_stated's sentence says ${claim}`);
+      }
+      assert.doesNotMatch(JSON.stringify(g.structuredContent), /14\.1-8\.50/);
+      // Control: a fix_status without cna_range carries no such qualifier.
+      assert.doesNotMatch(noteOf(await call("cve_remediation", { cve_id: "CVE-2025-20362" })), /cna_range/);
+      // The outputSchema names the field and what it is.
+      const t = (await client.listTools()).tools.find((x) => x.name === "cve_remediation");
+      assert.match(JSON.stringify(t.outputSchema), /cna_range \(state cna_stated, basis cna_affected_range\) is what the CVE record's CNA \(cna\) lists in its affected ranges/);
+      assert.match(JSON.stringify(t.outputSchema), /cna_stated \(no fix is on record, which is not a finding that no fix exists, and the CVE record's CNA lists versions its record does not call affected, in cna_range: the record's statement, attributed, not a confirmed fix/);
+      assert.doesNotMatch(JSON.stringify(t.outputSchema), /cna_range \(basis cna_affected_range\) is the fixed versions|vendor.s advisory names those fixes/);
+      // #3421 review, round 2: Citrix's branch is its own field (branch), never a range's start (version).
+      assert.match(JSON.stringify(t.outputSchema), /the first build of the branch named in branch that the record does not call affected/);
+      assert.equal(g.structuredContent.data.fix_status.cna_range.products[0].fixed[0].branch, "14.1");
+      // #3421 review: so does get_cve's remediation summary, whose description lists fix_status's fields.
+      const g2 = (await client.listTools()).tools.find((x) => x.name === "get_cve");
+      assert.match(JSON.stringify(g2.outputSchema), /fix_status first \(the API's fix-status rule: state, basis, described_by, solution_by, stated_in_record, listed_in_patch_table, vendor_released, cna_range and unread_inputs/);
+      // #3421 review, round 3: a complete list carries no not_covered and no such clause.
+      assert.doesNotMatch(noteOf(g), /not_covered/);
+    });
+
+    it("#3421 review, round 3: a list that is not the CNA's whole statement says so (not_covered), relayed whole, as a fact about the list", async () => {
+      const g = await call("cve_remediation", { cve_id: "CVE-2023-24488" });
+      assert.ok(!g.isError, noteOf(g));
+      assert.deepEqual(g.structuredContent.data.fix_status, CNA_RANGE_PARTIAL.fix_status, "fix_status relayed whole, not_covered kept");
+      assert.match(noteOf(g), /lists in its affected ranges a version its record does not call affected \(cna_range\), as the record writes it; the record also calls other versions affected that this list does not cover \(not_covered 5\); that is the record's statement, not a confirmed fix/);
+      // #3421 review, round 6: never what the vendor's advisory says.
+      assert.doesNotMatch(noteOf(g), /vendor.s advisory names|whose fixed release/);
+      // #3421 review, round 7: never that the record names no bound for them. not_covered also counts an entry whose
+      // concrete less_than the rule declined: CVE-2023-24488's CNA writes 13.1-45.61 for 13.1 (an overlap with its
+      // FIPS sibling), which a reader on 13.1 would be told the record does not name.
+      assert.doesNotMatch(noteOf(g), /names no (?:first )?(?:unaffected )?version|names none|names nothing|no first unaffected/);
+      const t = (await client.listTools()).tools.find((x) => x.name === "cve_remediation");
+      assert.match(JSON.stringify(t.outputSchema), /not_covered \(absent when none\) counts the CNA's other entries calling versions affected that the listed versions do not cover, whether or not the record writes a bound for them \(at least that many\)/);
+      assert.doesNotMatch(JSON.stringify(t.outputSchema), /names no first unaffected version|no first unaffected/);
+    });
+
+    // #3421 review, round 7: the fix_status sentence for cna_stated, whole, for each shape the API serves: an exact
+    // string, so a fix claim planted in any of its words (not only the words a denylist knows) fails here. "the first
+    // versions" and "in its affected ranges" only where every version listed is a range's less_than, as the page says
+    // it (cnaRangeWhat); the singular for one, and "the first version" never beside not_covered (#3421 final review,
+    // LOW c: CVE-2023-24488's record writes 13.1-45.61 beside the one version listed); no CNA name where the API sends
+    // none. The step names the vendor's advisory only where the answer may hold one (#3421 final review, LOW b).
+    it("#3421 review, round 7: cna_stated's sentence is exact for every shape, and says \"the first\" only of a range's end", async () => {
+      const TAIL = "that is the record's statement, not a confirmed fix: confirm in the vendor's advisory that the release you need is available before relying on it.";
+      const TAIL_NO_VENDOR = "that is the record's statement, not a confirmed fix: confirm with the vendor that the release you need is available before relying on it.";
+      const HEAD = (id) => `fix_status for ${id} is cna_stated (basis cna_affected_range), the API's fix-status rule: no fix is on record, which is not a finding that no fix exists; `;
+      const want = {
+        "CVE-2023-4966": `${HEAD("CVE-2023-4966")}the CVE record's CNA, Citrix Systems, Inc., lists in its affected ranges the first versions its record does not call affected (cna_range), each as the record writes it; ${TAIL}`,
+        "CVE-2023-24488": `${HEAD("CVE-2023-24488")}the CVE record's CNA, Citrix Systems, Inc., lists in its affected ranges a version its record does not call affected (cna_range), as the record writes it; the record also calls other versions affected that this list does not cover (not_covered 5); ${TAIL_NO_VENDOR}`,
+        "CVE-2099-77001": `${HEAD("CVE-2099-77001")}the CVE record's CNA, Example CNA, lists a version its record does not call affected (cna_range), as the record writes it; ${TAIL_NO_VENDOR}`,
+        "CVE-2099-77002": `${HEAD("CVE-2099-77002")}the CVE record's CNA lists versions its record does not call affected (cna_range), each as the record writes it; ${TAIL_NO_VENDOR}`,
+        "CVE-2099-77003": `${HEAD("CVE-2099-77003")}the CVE record's CNA, Example CNA, lists a version its record does not call affected (cna_range), as the record writes it; ${TAIL}`,
+        "CVE-2099-77004": `${HEAD("CVE-2099-77004")}the CVE record's CNA, Example CNA, lists a version its record does not call affected (cna_range), as the record writes it; ${TAIL}`,
+        "CVE-2099-77005": `${HEAD("CVE-2099-77005")}the CVE record's CNA, Example CNA, lists a version its record does not call affected (cna_range), as the record writes it; ${TAIL}`,
+      };
+      for (const [id, sentence] of Object.entries(want)) {
+        const g = await call("cve_remediation", { cve_id: id });
+        assert.ok(!g.isError, noteOf(g));
+        const note = noteOf(g);
+        const at = note.indexOf(`fix_status for ${id} is `);
+        assert.ok(at >= 0, `${id}: ${note}`);
+        assert.equal(note.slice(at, at + sentence.length), sentence, id);
+        assert.ok(at + sentence.length === note.length || note[at + sentence.length] === " ", `${id}: the sentence ends where it should: ${note}`);
+      }
+      // Controls: a version the record's own entry calls unaffected is never "the first", nor in an affected range.
+      for (const id of ["CVE-2099-77001", "CVE-2099-77002"]) {
+        assert.doesNotMatch(noteOf(await call("cve_remediation", { cve_id: id })), /the first versions?|in its affected ranges/, id);
+      }
+      // #3421 final review (LOW c): one version listed beside not_covered is never "the first version": the record writes
+      // other concrete versions past the entries the list does not cover (CVE-2023-24488's 13.1-45.61). Control: one
+      // version listed with nothing uncovered keeps the singular.
+      assert.doesNotMatch(noteOf(await call("cve_remediation", { cve_id: "CVE-2023-24488" })), /the first version\b/);
+      // #3421 final review (LOW b): "in the vendor's advisory" never where the answer holds none; "with the vendor" only
+      // where it holds none (nothing listed, read, and not KEV-listed).
+      for (const [id, held] of [["CVE-2023-4966", true], ["CVE-2023-24488", false], ["CVE-2099-77001", false], ["CVE-2099-77003", true], ["CVE-2099-77004", null], ["CVE-2099-77005", null]]) {
+        const note = noteOf(await call("cve_remediation", { cve_id: id }));
+        assert.equal(note.includes("confirm with the vendor that"), held === false, `${id}: ${note}`);
+        assert.equal(note.includes("confirm in the vendor's advisory that"), held !== false, `${id}: ${note}`);
+      }
+    });
+
+    it("#3421 final review (LOW a): fix_status's served description is pinned byte for byte, on cve_remediation and get_cve", async () => {
+      const tools = (await client.listTools()).tools;
+      for (const name of ["cve_remediation", "get_cve"]) {
+        const t = tools.find((x) => x.name === name);
+        assert.ok(t, name);
+        const found = fixStatusDescriptions(t.outputSchema);
+        assert.ok(found.length >= 1, `${name}: fix_status's description is in its outputSchema`);
+        for (const d of found) assert.equal(d, FIX_STATUS_FIELD_PINNED, `${name}: fix_status's description is not the pinned one`);
+      }
+      // The pin is the whole string: one word added anywhere fails it (a control on the comparison, not on the server).
+      assert.notEqual(FIX_STATUS_FIELD_PINNED.replace("not a confirmed fix", "a confirmed fix"), FIX_STATUS_FIELD_PINNED);
+    });
+
+    it("#3421 review, round 7: get_cve's remediation summary gives cna_stated the hedge cve_remediation gives it, and says its cna_range is the record's statement", async () => {
+      const res = await call("get_cve", { cve_id: "CVE-2023-4966" });
+      assert.ok(!res.isError, noteOf(res));
+      assert.equal(res.structuredContent.data.remediation.fix_status.state, "cna_stated");
+      assert.ok(
+        noteOf(res).includes(" remediation.fix_status is cna_stated (basis cna_affected_range), the API's fix-status rule: no fix is on record, which is not a finding that no fix exists; cna_range is the CVE record's CNA's statement of versions its record does not call affected, as the record writes them, not a confirmed fix (cve_remediation says what it lists)."),
+        noteOf(res),
+      );
+      // Control: none_confirmed's hedge is unchanged, and available carries none.
+      assert.match(noteOf(await call("get_cve", { cve_id: LOG4SHELL })), /remediation\.fix_status is available \(basis patch_evidence_release\), the API's fix-status rule\. /);
     });
 
     it("REJECTED: not_assessed, nothing relayed as a fix", async () => {

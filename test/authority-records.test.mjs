@@ -50,7 +50,7 @@
 import { describe, it, before, after } from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { basename, join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { StrictOutputValidator } from "./strict-output.mjs";
@@ -324,13 +324,18 @@ const MUST = {
   cert_at_records: [CERTAT, "language (de)", "translated (false)", "www.cert.at", "title_withheld_by EchelonGraph", "nothing of EchelonGraph's stands in its place", "published_at (CERT.at's pubDate as last read)", "first_published_at (the pubDate EchelonGraph first read", "first_seen_at (when EchelonGraph first stored it", "not a statement that each CVE the warning names is exploited"],
   kisa_knvd_records: [KNVD, "language (ko)", "translated (false)", "a post without it is never served", "masked names only", "via_withheld true", "published_at (the post's pubDate)", "first_seen_at (when EchelonGraph first stored it"],
   // TVN's other words are test/tvn-twcert-text.test.mjs's.
-  tvn_records: [TVN, "the one link of TWCERT/CC's served", "https://echelongraph.io/pulse/vendor-advisories/twcert/<TVN id>", "which only answers for a record naming at least one CVE"],
+  tvn_records: [TVN, "the one link of TWCERT/CC's served", "https://echelongraph.io/pulse/vendor-advisories/twcert/<TVN id>", "that page answers for a record naming at least one CVE EchelonGraph holds that is not rejected, and for a record naming no such CVE only where EchelonGraph has cleared TWCERT/CC for it"],
   // JVN iPedia's other words are test/jvn-ipedia-text.test.mjs's.
-  authority_records: [JVN, "url (the record on jvndb.jvn.jp)", "https://echelongraph.io/pulse/vendor-advisories/jvn/<JVNDB id>", "which only answers for a record naming at least one CVE"],
+  authority_records: [JVN, "url (the record on jvndb.jvn.jp)", "https://echelongraph.io/pulse/vendor-advisories/jvn/<JVNDB id>", "that page shows the record as this key does and answers for a record naming at least one CVE EchelonGraph holds that is not rejected, and for a record naming no such CVE only where EchelonGraph has cleared JVN iPedia for it"],
   // #4054: NCSC's conditions (non-commercial, cite the source, no derivative works) and the Korea label.
   ncsc_kr_records: [NCSC, "NCSC (Korea)", "not the UK's or the Netherlands' NCSC", "language (ko)", "translated (false)", "www.ncsc.go.kr", "an advisory without it is never served", "WHOLE", "never shortened, masked, summarised or translated", "as plain text: its formatting and its links' targets are not reproduced", "which could be a person's name, or something else the gate does not pass", `conditions (NCSC's conditions for its materials, word for word: ${NCSC_CONDITIONS}`, "published_on (NCSC's date, a day: no time of day is served)", "first_seen_at (when EchelonGraph first stored it", "non-commercial purposes only", "free public surfaces only", "relays each record whole or not at all, never a part of NCSC's text", "never translated"],
 };
 for (const k of Object.keys(MUST)) MUST[k].push("echelongraph_url is EchelonGraph's own page of the record");
+// #3878: the four keys' page sentence (src/authorityRecords.ts SHOWN_ONLY), true whichever authorities are cleared for a
+// record naming no CVE, and from whenever: KISA KNVD only as an example.
+for (const k of ["jpcert_records", "cert_at_records", "kisa_knvd_records", "ncsc_kr_records"]) {
+  MUST[k].push("which answers for a record naming at least one CVE EchelonGraph holds that is not rejected, and for a record naming no such CVE only where EchelonGraph has cleared that authority for it (for example KISA KNVD, whose grant allows it): no list, export or search row carries it");
+}
 /** What an outputSchema's CVE record fails to say of the three authorities: [] when it says all of it. */
 function missingText(outputSchema) {
   const props = recordProps(outputSchema) ?? {};
@@ -461,7 +466,7 @@ for (const era of ERAS) {
     it("the outputSchema declares authority_record, a national authority's record, not a vendor advisory", () => {
       const ar = propOf(tool.outputSchema, "authority_record");
       assert.ok(ar, "get_vendor_advisory's data does not declare authority_record");
-      for (const w of ["not a vendor advisory", JPCERT, CERTAT, KNVD, TVN, JVN, NCSC, "never translated", "only answers for a record naming at least one CVE", "info-<post id>", "TVN-202611010", "JVNDB-2026-000172", "BBSCTT00223476", "ncsc_kr_records", "NCSC (Korea)'s title and text are NCSC's Korean whole, or null where withheld, never a part of them", "for TWCERT/CC TVN credit is the record's Credit field, masked", "(for JVN iPedia) authority_records"]) {
+      for (const w of ["not a vendor advisory", JPCERT, CERTAT, KNVD, TVN, JVN, NCSC, "never translated", "answers for a record naming at least one CVE EchelonGraph holds that is not rejected, and for a record naming no such CVE only where EchelonGraph has cleared that authority for it (for example KISA KNVD, whose grant allows it), cve_page_ids then empty", "info-<post id>", "TVN-202611010", "JVNDB-2026-000172", "BBSCTT00223476", "ncsc_kr_records", "NCSC (Korea)'s title and text are NCSC's Korean whole, or null where withheld, never a part of them", "for TWCERT/CC TVN credit is the record's Credit field, masked", "(for JVN iPedia) authority_records"]) {
         assert.ok((ar.description ?? "").includes(w), `authority_record's description lost "${w}"`);
       }
       // The slugs are said here, in the outputSchema: the description has no headroom under the client cut
@@ -469,6 +474,11 @@ for (const era of ERAS) {
       assert.ok(ar.description.includes("Present only when vendor is jpcert, cert-at, knvd, twcert, jvn or ncsc-kr"), "authority_record does not say the slugs");
       const ars = propOf(tool.outputSchema, "authority_records");
       assert.ok(ars && (ars.description ?? "").includes("Present only when vendor is twcert") && JSON.stringify(ars).includes('"echelongraph_url"'), "get_vendor_advisory's data does not declare authority_records");
+      assert.ok(ars.description.includes("(one naming no such CVE only where EchelonGraph has cleared TWCERT/CC for it)"), "authority_records does not bound a TVN record naming no CVE by TWCERT/CC's clearance");
+      // #3878: data's description says which records the page answers for, naming no cleared authority but an example.
+      const schema = JSON.stringify(tool.outputSchema);
+      assert.ok(schema.includes("measured_at is the record's first_seen_at, and the page answers for a record naming at least one CVE EchelonGraph holds that is not rejected, and for a record naming no such CVE only where EchelonGraph has cleared that authority for it (for example KISA KNVD, whose grant allows it): cve_page_ids holds those of known_cve_ids that are not rejected, empty for a record naming no such CVE."), "get_vendor_advisory's data does not say which records the page answers for");
+      assert.ok(propOf(tool.outputSchema, "cve_page_ids"), "get_vendor_advisory's data does not declare cve_page_ids");
     });
 
     for (const [vendor, id, rec, credit, url] of PAGES) {
@@ -577,6 +587,125 @@ describe("#3793 #3801 #3500 #4054 docs/tools.md names the four keys and their cr
       flat.includes("`jpcert`, `cert-at`, `knvd`, `twcert`, `jvn` or `ncsc-kr`") && flat.includes("for `jvn`, a JVNDB id"), "docs/tools.md does not say JVN iPedia's records link our page, or that get_vendor_advisory reads it");
     // #4054: NCSC (Korea)'s records: whole or not at all, our page, and get_vendor_advisory's ncsc-kr page.
     assert.ok(flat.includes("`https://echelongraph.io/pulse/vendor-advisories/ncsc-kr/<id>`") && flat.includes("whole or not at all") && flat.includes("for `ncsc-kr`, a board id"), "docs/tools.md does not say NCSC (Korea)'s records are relayed whole or not at all, or name its page");
+  });
+});
+
+// #3878: WHICH RECORDS A RECORD PAGE ANSWERS FOR, IN WORDS THAT STAY TRUE. Whether a national authority's record naming
+// no CVE EchelonGraph holds (that is not rejected) has a page is a licence decision per authority (core-backend
+// authorityslugs.Clearances): one cleared by a grant, others cleared from a date that passes with no deploy, one closed by
+// a decision, any of them changed later, and none read by this server. A published npm version cannot be corrected, so
+// a text that bounds a record page by the CVEs it names (a sentence with "naming at least one CVE" or "names at least one
+// CVE") must say in that same sentence that a record naming none has a page "only where EchelonGraph has cleared" that
+// authority for it, and name no date; 3.2.11's first wordings ("only answers for a record naming at least one CVE", KNVD
+// named as the one exception) never come back. Read in tools/list (every string of every tool: what a client is given,
+// in this checkout or the packed tarball alike), docs/ and README.md, and src/ where it is here (not in the tarball).
+// CONTROL: each of 3.2.11's first wordings is caught, and so is the qualifier beside a date.
+const PAGE_BOUND = /\bnam(?:ing|es) at least one CVE\b/g;
+const CLEARED = "only where EchelonGraph has cleared";
+const RETIRED = [
+  "only answers for a record naming at least one CVE",
+  "only answers for an advisory naming at least one CVE",
+  "for knvd also for a post naming none",
+  "whose grant allows it, also for a post naming none",
+  "for vendor knvd, also for a post naming no such CVE",
+  "for `knvd` (cleared by",
+];
+const A_DATE = /\b20\d\d-\d\d-\d\d\b|\b\d{1,2} (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\b|\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]* \d{1,2}\b/;
+/** What `text` (named `where`) says of a record page that would go false when a clearance starts or ends: [] when nothing. */
+function pageBoundFindings(where, text) {
+  const flat = text.replace(/\s+/g, " ");
+  const out = [];
+  for (const r of RETIRED) if (flat.includes(r)) out.push(`${where}: "${r}"`);
+  for (const m of flat.matchAll(PAGE_BOUND)) {
+    const end = flat.slice(m.index).search(/\.(?:\s|$)/);
+    const sentence = flat.slice(m.index, end < 0 ? undefined : m.index + end + 1);
+    if (!sentence.includes(CLEARED)) out.push(`${where}: "${sentence.slice(0, 160)}…" bounds a record page with no "${CLEARED}"`);
+    else if (A_DATE.test(sentence)) out.push(`${where}: "${sentence.slice(0, 160)}…" names a date`);
+  }
+  return out;
+}
+const pageBounds = (text) => [...text.replace(/\s+/g, " ").matchAll(PAGE_BOUND)].length;
+/** Every string in v, depth first. */
+const stringsOf = (v) => (typeof v === "string" ? [v] : v && typeof v === "object" ? Object.values(v).flatMap(stringsOf) : []);
+/** Every .ts file under dir, recursively. */
+const tsFiles = (dir) => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? tsFiles(join(dir, e.name)) : e.name.endsWith(".ts") ? [join(dir, e.name)] : []));
+
+describe("#3878 a record page's bound by the CVEs a record names is said only with its clearance, in tools/list, docs/, README.md and src/", () => {
+  let client;
+  before(async () => {
+    client = await connect({
+      era: MODERN,
+      ...serverCommand(),
+      env: { ...process.env, ECHELONGRAPH_API_BASE: `http://127.0.0.1:${stub.address().port}`, ECHELONGRAPH_API_TIMEOUT_MS: "2000" },
+      stderr: "ignore",
+    });
+  });
+  after(() => client?.close());
+
+  it("tools/list: every such sentence of every tool says \"only where EchelonGraph has cleared\" and names no date", async () => {
+    const { tools } = await client.listTools();
+    const findings = [];
+    const seen = {};
+    for (const t of tools) {
+      for (const s of stringsOf(t)) {
+        findings.push(...pageBoundFindings(`tools/list ${t.name}`, s));
+        seen[t.name] = (seen[t.name] ?? 0) + pageBounds(s);
+      }
+    }
+    assert.deepEqual(findings, []);
+    // Not vacuous: get_cve's six keys and get_vendor_advisory's data, authority_record and authority_records say it.
+    assert.ok((seen.get_cve ?? 0) >= 6, `get_cve: ${seen.get_cve ?? 0} sentences bound a record page; re-aim this test`);
+    assert.ok((seen.get_vendor_advisory ?? 0) >= 3, `get_vendor_advisory: ${seen.get_vendor_advisory ?? 0} sentences bound a record page; re-aim this test`);
+  });
+
+  it("docs/ and README.md: every such sentence says it and names no date", () => {
+    const docs = readdirSync(join(MCP_ROOT, "docs")).filter((f) => f.endsWith(".md")).map((f) => join("docs", f));
+    const findings = [];
+    let n = 0;
+    for (const rel of [...docs, "README.md"]) {
+      const text = readFileSync(join(MCP_ROOT, rel), "utf8");
+      findings.push(...pageBoundFindings(rel, text));
+      n += pageBounds(text);
+    }
+    assert.deepEqual(findings, []);
+    assert.ok(n >= 4, `docs/: ${n} sentences bound a record page (JVN iPedia's, TVN's, the three authorities', TVN's ids); re-aim this test`);
+  });
+
+  it("src/: every such sentence says it, written out, and names no date", (t) => {
+    const SRC = join(MCP_ROOT, "src");
+    if (!existsSync(SRC)) return t.skip("no src/ beside this package (the npm tarball): tools/list above holds what it builds");
+    const findings = [];
+    let n = 0;
+    for (const f of tsFiles(SRC)) {
+      const text = readFileSync(f, "utf8");
+      findings.push(...pageBoundFindings(f.slice(MCP_ROOT.length + 1), text));
+      n += pageBounds(text);
+    }
+    assert.deepEqual(findings, []);
+    assert.ok(n >= 2, `src/: ${n} sentences bound a record page; re-aim this test`);
+  });
+
+  it("CONTROL: each of 3.2.11's first wordings is caught, and so is the qualifier beside a date; the new wordings pass", () => {
+    for (const old of [
+      // src/authorityRecords.ts SHOWN_ONLY, AUTHORITY_RECORD_FIELD; src/index.ts JVN iPedia's and TVN's; get_vendor_advisory's data; docs/tools.md.
+      "on each record's own EchelonGraph page (https://echelongraph.io/pulse/vendor-advisories/<slug>/<id>), which answers for a record naming at least one CVE (for KISA KNVD, whose grant allows it, also for a post naming none): no list, export or search row carries it.",
+      "echelongraph_url (this page), which answers for a record naming at least one CVE (for knvd also for a post naming none); advisory_id and vendor_advisory_id are the record's id.",
+      "echelongraph_url is EchelonGraph's own page of the record, beside IPA's url, which only answers for a record naming at least one CVE, and shows the record as this key does), title.",
+      "echelongraph_url is EchelonGraph's own page of the record, beside TWCERT/CC's url, which only answers for a record naming at least one CVE), language.",
+      "measured_at is the record's first_seen_at, and the page answers for a record naming at least one CVE EchelonGraph holds that is not rejected (cve_page_ids: those of known_cve_ids that are not rejected) and, for vendor knvd, also for a post naming no such CVE (cve_page_ids empty).",
+      "which answers\nfor a record naming at least one CVE EchelonGraph holds that is not rejected and, for `knvd` (cleared by\nKISA's grant, #3878), also for a post naming no such CVE, its `cve_page_ids` then empty.",
+      "every TWCERT/CC TVN record EchelonGraph serves under the TVN id that names at least one CVE EchelonGraph holds that is not rejected, each as tvn_records serves it.",
+    ]) {
+      assert.ok(pageBoundFindings("control", old).length > 0, `not caught: ${old}`);
+    }
+    assert.ok(pageBoundFindings("control", "which answers for a record naming at least one CVE EchelonGraph holds that is not rejected, and for a record naming no such CVE only where EchelonGraph has cleared JVN iPedia for it, from 2026-12-14.").length > 0, "a date beside the qualifier is not caught");
+    assert.ok(pageBoundFindings("control", "and for a record naming no such CVE only where EchelonGraph has cleared JVN iPedia for it from 14 Dec 2026; which answers for a record naming at least one CVE EchelonGraph holds, only where EchelonGraph has cleared it from 14 December.").length > 0, "a written-out date is not caught");
+    for (const now of [
+      "which answers for a record naming at least one CVE EchelonGraph holds that is not rejected, and for a record naming no such CVE only where EchelonGraph has cleared that authority for it (for example KISA KNVD, whose grant allows it): no list, export or search row carries it.",
+      "every TWCERT/CC TVN record EchelonGraph serves under the TVN id that names at least one CVE EchelonGraph holds that is not rejected (one naming no such CVE only where EchelonGraph has cleared TWCERT/CC for it), each as tvn_records serves it.",
+    ]) {
+      assert.deepEqual(pageBoundFindings("control", now), []);
+    }
   });
 });
 

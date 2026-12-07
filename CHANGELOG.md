@@ -6,6 +6,73 @@ with a provenance attestation by the release workflow of
 [github.com/echelongraph/echelongraph-mcp](https://github.com/echelongraph/echelongraph-mcp),
 from the commit tagged `v<version>`.
 
+## 3.2.11 — 2026-12-07
+
+A sixth fix-status state, `cna_stated`: the CVE record's CNA's own affected ranges, relayed as the
+record's statement, credited to the CNA, and never a fix claim (#3421). `get_vendor_advisory` reads a
+national authority's page of a record naming no CVE where EchelonGraph has cleared that authority for it,
+as it has KISA KNVD (#3878), and `cve_intel` names one more section it does not relay (#4044).
+
+- **`fix_status` gains the state `cna_stated` (basis `cna_affected_range`) (#3421)**, in `cve_remediation`
+  and in `get_cve`'s `remediation` (which `search_cves`' rows declare too). Its meaning, as these
+  outputSchemas now describe it: no fix is on record, which is not a finding that no fix exists, and the
+  CVE record's CNA lists versions its record does not call affected. The new optional key
+  `fix_status.cna_range` is what the CNA lists in its affected ranges, per product, as the record writes
+  it: `cna` (the CNA, by the name the API gives), and under `fixed` (the field's name, not a claim)
+  `less_than`, the first version past an affected range that starts at `version` (`version` absent when
+  the range starts at the first version), which the record does not call affected; or, where the CNA
+  writes the branch in `version` and the build in `less_than` (Citrix's form), the first build of the
+  branch named in `branch` that the record does not call affected; or `unaffected`, a version the record's
+  own entry calls unaffected above such a range. It is never a version derived or joined from them.
+  `products_total` and `fixed_total` count every one, and the lists show at most 3 products and 4 versions
+  each. `not_covered` (absent when none) counts the CNA's other entries calling versions affected that the
+  listed versions do not cover (at least that many): the list is then not the CNA's whole statement.
+- **The notes say what `cna_stated` is.** Where `cna_range` is served, `cve_remediation`'s note reads:
+  "fix_status for `<CVE>` is cna_stated (basis cna_affected_range), the API's fix-status rule: no fix is
+  on record, which is not a finding that no fix exists; the CVE record's CNA, `<cna>`, lists in its
+  affected ranges the first versions its record does not call affected (cna_range), each as the record
+  writes it; that is the record's statement, not a confirmed fix: confirm in the vendor's advisory that
+  the release you need is available before relying on it." It says "the first versions" only where every
+  version listed is a range's `less_than`, and "versions its record does not call affected" otherwise; one
+  version listed reads in the singular, and one listed beside a `not_covered` count reads "a version",
+  never "the first version". A `not_covered` count is named: "the record also calls other versions
+  affected that this list does not cover (not_covered N)". Where the answer's `vendor_remediations` was
+  read and lists no advisory and CISA's KEV does not list the CVE, the last step reads "confirm with the
+  vendor" in place of "in the vendor's advisory". `get_cve`'s note gives the state the same hedge and says
+  `cna_range` is the CVE record's CNA's statement of versions its record does not call affected, as the
+  record writes it, not a confirmed fix. Its `remediation` description now names `vendor_released` and
+  `cna_range` among `fix_status`'s keys.
+- **Clients holding 3.2.10's tool list.** Its outputSchemas declared `fix_status.state` as any string
+  beside the five states it named, and `fix_status` as an open object, so `cna_stated` and `cna_range`
+  validate against them with no reconnect. 3.2.10 itself, relaying an API that answers `cna_stated`, does
+  not describe `cna_range`, and its notes name the state with neither hedge.
+- **`get_vendor_advisory`: a national authority's record naming no CVE can have a page too (#3878).**
+  EchelonGraph's page of a national authority's record answers for a record naming no CVE, or naming only
+  CVEs EchelonGraph does not hold or that are rejected, only where EchelonGraph has cleared that authority
+  for it: a licence decision per authority, which can change with no new version of this server. KISA
+  KNVD is one example: its grant allows republishing its posts with a link to each. The answer's
+  `cve_page_ids`, now declared in the outputSchema, holds those of `known_cve_ids` that are not rejected
+  (empty for such a record). The texts that said each national authority's record page answers only for
+  a record naming at least one CVE (`get_cve`'s `jpcert_records`, `cert_at_records`, `kisa_knvd_records`,
+  `ncsc_kr_records`, `tvn_records` and `authority_records`, which `search_cves`' rows declare too,
+  `get_vendor_advisory`'s `data`, `authority_record` and `authority_records`, and docs/tools.md) now say
+  it answers for a record naming no such CVE only where EchelonGraph has cleared that authority for it,
+  and name no authority's date or list of cleared authorities.
+- **`cve_intel` names `enrichment_quality` as not relayed (#4044).** Where the API's enrichment answer
+  carries `enrichment_quality` (each field's held state, stored source and recorded time, served while it
+  is switched on), the note's "Not relayed from the answer:" sentence and `coverage.sections_left_out`
+  name it, and nothing of it is relayed. It is not named where the answer does not carry it; where its
+  read failed, `coverage.sections_failed` names it, as for `source_timeline`.
+- **SECURITY.md** (the public repository's; not in the npm package) gives security@echelongraph.io as the
+  address for a vulnerability report, in place of support@echelongraph.io, and links EchelonGraph's
+  vulnerability disclosure policy, https://echelongraph.io/security/disclosure-policy, in place of the
+  responsible-disclosure page (#4045).
+- **Listings.** The public repository's `listings/README.md` carries the status table of the listing check
+  run after 3.2.10 (2026-12-06), and `listings/docker/server.yaml` the Docker catalog pin of v3.2.10
+  (`c7575c3bafd7`), both recorded after that release.
+- No tool, prompt or resource is added or removed, and no input changes: one state and one optional key in
+  `fix_status`, one optional key in `get_vendor_advisory`'s data, and description and note text.
+
 ## 3.2.10 — 2026-12-06
 
 The Docker images only: no tool, schema, text or behaviour changes from 3.2.9.
