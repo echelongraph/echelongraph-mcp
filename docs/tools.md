@@ -262,7 +262,9 @@ item of the first answer EchelonGraph read, `first_seen_backlog` true):
   the gate withheld them, KISA's scores table and affected products, and its `credits` as each
   credit's kind, a count and the masked names only (each word of a name its first character and ***),
   with `via`, the organisation the credit names as its coordinator, as KISA published it, only when it
-  is on EchelonGraph's list of coordinators (else `via_withheld` true).
+  is on EchelonGraph's list of coordinators (else `via_withheld` true). `published_time_known` is false
+  for a post KISA dated without a time of day (its pubDate is exactly midnight in Korea, 00:00:00 KST):
+  only that day in Korea is KISA's date (#4112).
 
 Since 3.2.9 (#4054), a fourth: `ncsc_kr_records`, the security advisories (보안권고문) of NCSC (Korea),
 Korea's National Cyber Security Center (not the UK's or the Netherlands' NCSC), each credited "Source:

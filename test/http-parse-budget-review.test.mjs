@@ -34,7 +34,7 @@ import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { PKG_DIR } from "./server-under-test.mjs";
-import { IMAGE_SKIP, assertAlive, imageBudgets, post, resultOf, sleep, startServer, stubApi, toolCall } from "./image-server.mjs";
+import { IMAGE_SKIP, accessLine, assertAlive, imageBudgets, post, resultOf, sleep, startServer, stubApi, toolCall } from "./image-server.mjs";
 
 const P = await import(pathToFileURL(path.join(PKG_DIR, "dist", "httpPolicy.js")).href);
 const B = await import(pathToFileURL(path.join(PKG_DIR, "dist", "parseBudget.js")).href);
@@ -355,8 +355,7 @@ describe("#3381's review: the parse budget, on each way the review found it fail
         assert.deepEqual([res.structuredContent.error.kind, res.structuredContent.error.status], ["internal", 503]);
         assert.match(res.structuredContent.error.message, /^server busy: this instance's memory for reading documents is taken by other calls; retry in a few seconds$/);
         assert.ok(Date.now() - t0 < WAIT + 3000, `${tool}: waited past its bound`);
-        await sleep(100);
-        const line = srv.access(from).find((l) => l.tool === tool);
+        const line = await accessLine(srv, from, (l) => l.tool === tool);
         assert.ok(line && line.status === 200 && line.refused === "doc_busy" && line.queued_ms >= WAIT - 100, `${tool}: ${JSON.stringify(line)}`);
       }
       assert.equal(stub.state.batches, batches + 1, "a refused call reached the API");
@@ -411,10 +410,9 @@ describe("#3381's review: the parse budget, on each way the review found it fail
           assert.ok(text.includes(`reading ${what} would take an estimated ${Math.ceil(bytesOf)} bytes of this server's memory beside the `), text);
           const plain = tool === "scan_manifest" ? ` (${SM.HOSTED_READS})` : "";
           assert.ok(text.includes(`more than the ${MOST} bytes (30 MiB) one request may hold at once on the hosted endpoint, its body and what reading it holds together${plain}, so it is not read, and retrying the same call will not change that: ${instead}; or run this server locally (npx -y echelongraph-mcp), whose bounds are a share of its own machine's memory, not this endpoint's`), text);
-          assert.ok(ms < 3000, `${tool}: answered after ${ms} ms: it waited`);
-          await sleep(100);
-          const line = srv.access(from).find((l) => l.tool === tool);
-          assert.ok(line && line.refused === "doc_too_large" && line.queued_ms < 1000, `${tool}: ${JSON.stringify(line)}`);
+          // #4063: "it did not wait" is the instance's queued_ms, not wall-clock time (which load stretches past 3 s).
+          const line = await accessLine(srv, from, (l) => l.tool === tool);
+          assert.ok(line && line.refused === "doc_too_large" && line.queued_ms < 1000, `${tool}: answered after ${ms} ms: ${JSON.stringify(line)}`);
         }
       }
       await assertAlive(srv, "after the refusals");

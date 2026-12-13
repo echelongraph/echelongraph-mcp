@@ -16,36 +16,36 @@ declares exactly the server's tools and prompts.
 Every directory's rules were re-read on 2026-10-04 (UTC); each section quotes the rules it relies
 on and names the source. Directory requirements change: re-read the source before you submit.
 
-## Status on 2026-11-30
+## Status on 2026-12-12
 
 A dated record: it says what was read on the dates it gives, and a release does not change it. Release
-step 8 below re-runs the check after each release, and the next commit to this directory replaces
+step 8 below re-runs the check after each release, and the next release's commit replaces
 this table with that run's (this file is in the public repo's tree, so it changes with a release,
-never between a tag and the next). Earlier tables (2026-10-04, 2026-10-11, 2026-10-18, 2026-11-08, 2026-11-11, 2026-11-12, 2026-11-15) are in this
-file's history (2026-11-30, after 3.2.8, is the last before this one: 3.2.9 and 3.2.10 shipped the same morning and this table covers both).
+never between a tag and the next). Earlier tables (2026-10-04, 2026-10-11, 2026-10-18, 2026-11-08, 2026-11-11, 2026-11-12, 2026-11-15, 2026-11-30, 2026-12-06) are in this
+file's history (2026-12-06, after 3.2.10, headed "Status on 2026-11-30" in error, is the last before this one: 3.2.12 and 3.2.13 shipped on 2026-12-07, and this table covers both; 3.2.11 was tagged but never published).
 
 Measured with `scripts/check-mcp-listings.mjs` (in the EchelonGraph repo; see "Listing check"
-below) at 2026-12-06 08:12:07 UTC, after the 3.2.10 release (npm `latest` 3.2.10, tag `v3.2.10` =
-`c7575c3bafd7`; 3.2.9, tag `v3.2.9` = `5e59606ce337`, was released the same morning, and its hosted
-image was refused by the image scan, #3018, so 3.2.10 carries the same tools and schema on patched images). The official registry and the
-hosted endpoint read 3.2.10, and the fork's Docker pin and this file's `docker/server.yaml` are both
-v3.2.10's `c7575c3bafd7`: "OK: every row measured; no finding". Its Glama row is still blind (#3847): the check printed "no release on the page",
+below) at 2026-12-12 14:35:06 UTC, after the 3.2.13 release (npm `latest` 3.2.13, tag `v3.2.13` =
+`a3117eb15c55`) and after its release step 9 (the same day: npm deprecates every version before 3.2.9,
+and the official registry agrees with npm on all 35 versions it carries). The official registry and the
+hosted endpoint read 3.2.13, and the fork's Docker pin and this file's `docker/server.yaml` are both
+v3.2.13's `a3117eb15c55`: "OK: every row measured; no finding". Its Glama row is still blind (#3847): the check printed "no release on the page",
 which is its reader, not Glama's page, so no Glama version was measured that day. A row the check does
 not read, or a fact it does not measure, says when it was read.
 
 | Directory | Listed | Version shown | What it takes | Who |
 |---|---|---|---|---|
-| Official MCP Registry | yes, `io.echelongraph/echelongraph-mcp` | 3.2.10, npm's `latest` (the check, 2026-12-06 08:12Z, after the 3.2.10 release) | nothing: each release publishes it (release step 2) | release script |
-| Hosted endpoint `https://mcp.echelongraph.io/mcp` | in service | 3.2.10 (the check, 2026-12-06 08:12Z; initialize's serverInfo 3.2.10, mcp-remote 00035-jp7) | nothing | deploy |
-| Glama | yes, **claimed 2026-10-05** (Admin as AkshayDubey29, Auto-Release on: as recorded on 2026-10-18, not re-read since) | not measured on 2026-12-06: the check printed "no release on the page", its reader no longer parsing Glama's page shape (#3847). The last reading is 3.1.5, on 2026-11-11 (the page's data held `latestRelease` {version: "3.1.5"}, read by the post-close audit of #3767; npm deprecates 3.1.5), **behind** npm's 3.2.10 if it still holds. The check's Glama row is not a measurement until #3847 is fixed | Admin → Repository → Sync Server after each release; the one-line description in "Paste text", if Glama's own differs (recorded on #2723 on 2026-10-05 as still to be set, and not recorded as set since) | founder (GitHub sign-in) |
-| Smithery | **not listed** on 2026-12-06, as on 2026-11-30, 2026-11-15, 2026-11-12, 2026-11-11 and 2026-11-08 (the check's NOT LISTED): https://smithery.ai/servers/echelongraph/echelongraph-mcp answered HTTP 404, as HTML and as the agent view, while Smithery's API still answered a record for us (its `deploymentUrl` the `run.tools` proxy), which the page outranks. It was published 2026-10-05 as `echelongraph/echelongraph-mcp` (hosted URL), with display name and description set (recorded 2026-10-10) | shows none | nothing we can do: by Smithery's notice (https://smithery.ai/future, read 2026-10-25), its API, accounts and API keys stop on 2026-10-31 and a public, non-proxied registry stays, so no publish, sign-in or verification is left that could list us again; release step 5's re-publish after each release ended that day. The check prints this row as a dated note, not a finding (decided 2026-11-08). If Smithery moved the page, see "Smithery" below | nobody |
-| mcp.so | **yes**: https://mcp.so/server/echelongraph-mcp/echelongraph ("Echelongraph MCP Server", linking github.com/echelongraph/echelongraph-mcp), found by the check on 2026-12-06, as on 2026-11-30 and 2026-11-15 (it had found none on 2026-11-12). Submitted through chatmcp/mcpso#4699, the free route the founder chose (the paid form was declined), opened 2026-10-04 12:14Z. The check now expects it listed, so a delisting is a finding | version not shown | nothing; do not open a second issue or pay for the form | mcp.so |
-| PulseMCP | no (the check's search, 2026-12-06: none of ours) | shows none | nothing: submissions paused since 2026-09-03 (its submit page, read 2026-10-04, not re-read since); it reads the official registry when it reopens | nobody |
-| Docker MCP Catalog, local | **PR open:** docker/mcp-registry#5429 (from the `echelongraph` fork; branch `add-echelongraph`): no review on record, and Docker's own CI never run, both workflows at `action_required` (first-time contributor) until a Docker maintainer approves them (as recorded on 2026-10-18, not re-read since). The branch pins v3.2.10 (commit `c7575c3bafd7`, pushed 2026-12-06 07:55Z as branch head `e2e3de3589a3` after Docker's own validate and build passed: "16 tools found."; v3.2.9's pin `5e59606ce337` went first, at 07:17Z, head `7d9cdb065569`), and `docker/server.yaml` here carries the same pin; the PR description still names v3.2.8 (not edited on 2026-12-06). Docker's catalog had no `echelongraph` entry on 2026-12-06 (the check) | n/a until merged | Docker's review; move the pin on each release while open | Docker |
-| Docker MCP Catalog, remote | **PR open:** docker/mcp-registry#5428; validate passed in our local runs (Docker's CI held at `action_required` for maintainer approval); tools are dynamic, so no pin to move; no review on record (as recorded on 2026-10-18, not re-read since). Docker's catalog had no `echelongraph-remote` entry on 2026-12-06 (the check) | n/a until merged; the entry serves the hosted endpoint | Docker's review | Docker |
-| awesome-mcp-servers (punkpeye) | **yes**: punkpeye/awesome-mcp-servers#15955 merged by punkpeye 2026-10-08T07:01:56Z (merge commit `89b9a3f946`; as recorded, the PR not re-read since); one line in 🔒 Security (README line 3769 at merge), with the Glama score badge, and still there on 2026-11-08 (line 4226 of the list's README on `main`, read from raw.githubusercontent.com) | no version shown (links the repo; the Glama badge tracks Glama's score) | nothing; the line points at the public repo, so it stays current | maintainer |
-| Public repo About (github.com/echelongraph/echelongraph-mcp) | description, homepage and topics equal to `github-repo-settings.json` (the check's `github-repo` row, 2026-12-06 08:12Z; #3289) | no version shown | apply the file after each release that changes it (release step 7) | someone with admin on the repo |
-| Anthropic connector directory | **submitted 2026-10-05, in review** (developer portal; hosted URL, no auth; when submitted, the endpoint served 2.6.7, with its 14 read-only tools; in review as recorded on 2026-10-18, not re-read since). Not edited while in review: an edit resubmits it (founder, 2026-10-10). Its public page answered HTTP 404 on 2026-11-30 (the check) | shows none | Anthropic's review; reply at the founder's contact email | Anthropic |
+| Official MCP Registry | yes, `io.echelongraph/echelongraph-mcp` | 3.2.13, npm's `latest` (the check, 2026-12-12 14:35Z, after the 3.2.13 release); its deprecations agree with npm's on all 35 versions it carries (`scripts/npm-publish-mcp.sh --check-mcp-registry`, 2026-12-12) | nothing: each release publishes it (release step 2) | release script |
+| Hosted endpoint `https://mcp.echelongraph.io/mcp` | in service | 3.2.13 (the check, 2026-12-12 14:35Z; `/health` 3.2.13) | nothing | deploy |
+| Glama | yes, **claimed 2026-10-05** (Admin as AkshayDubey29, Auto-Release on: as recorded on 2026-10-18, not re-read since) | not measured on 2026-12-12: the check printed "no release on the page", its reader no longer parsing Glama's page shape (#3847). The last reading is 3.1.5, on 2026-11-11 (the page's data held `latestRelease` {version: "3.1.5"}; npm deprecates 3.1.5), **behind** npm's 3.2.13 if it still holds. The check's Glama row is not a measurement until #3847 is fixed | Admin → Repository → Sync Server after each release; the one-line description in "Paste text", if Glama's own differs (recorded on #2723 on 2026-10-05 as still to be set, and not recorded as set since) | founder (GitHub sign-in) |
+| Smithery | **not listed** on 2026-12-12, as on 2026-12-06, 2026-11-30, 2026-11-15, 2026-11-12, 2026-11-11 and 2026-11-08 (the check's NOT LISTED): https://smithery.ai/servers/echelongraph/echelongraph-mcp answered HTTP 404, as HTML and as the agent view, while Smithery's API still answered a record for us (its `deploymentUrl` the `run.tools` proxy), which the page outranks. It was published 2026-10-05 as `echelongraph/echelongraph-mcp` (hosted URL), with display name and description set (recorded 2026-10-10) | shows none | nothing we can do: by Smithery's notice (https://smithery.ai/future, read 2026-10-25), its API, accounts and API keys were to stop on 2026-10-31 and a public, non-proxied registry was to stay, so no publish, sign-in or verification is left that could list us again; release step 5's re-publish after each release ended that day. The check prints this row as a dated note, not a finding (decided 2026-11-08). If Smithery moved the page, see "Smithery" below | nobody |
+| mcp.so | **yes**: https://mcp.so/server/echelongraph-mcp/echelongraph ("Echelongraph MCP Server", linking github.com/echelongraph/echelongraph-mcp), found by the check on 2026-12-12, as on 2026-12-06, 2026-11-30 and 2026-11-15 (it had found none on 2026-11-12). Submitted through chatmcp/mcpso#4699, the free route the founder chose (the paid form was declined), opened 2026-10-04 12:14Z. The check expects it listed, so a delisting is a finding | version not shown | nothing; do not open a second issue or pay for the form | mcp.so |
+| PulseMCP | no (the check's search, 2026-12-12: none of ours) | shows none | nothing: submissions paused since 2026-09-03 (its submit page, read 2026-10-04, not re-read since); it reads the official registry when it reopens | nobody |
+| Docker MCP Catalog, local | **PR open:** docker/mcp-registry#5429 (from the `echelongraph` fork; branch `add-echelongraph`): no review on record, and Docker's own CI never run, both workflows (`ci.yaml`, Security Review Trigger) at `action_required` until a Docker maintainer approves them (read 2026-12-12). The branch pins v3.2.13 (commit `a3117eb15c55`, branch head `13d950111574`, pushed 2026-12-07 after Docker's own validate and build passed), and `docker/server.yaml` here carries the same pin; the PR description still names v3.2.8 (read 2026-12-12). A follow-up comment asking whether anything else is needed for the review was posted on 2026-12-12 (14:15Z), after those of 2026-11-04 and 2026-11-29. Docker's catalog had no `echelongraph` entry on 2026-12-12 (the check) | n/a until merged | Docker's review; move the pin on each release while open | Docker |
+| Docker MCP Catalog, remote | **PR open:** docker/mcp-registry#5428 (branch `add-echelongraph-remote`, head `97da77fa24c8`): validate passed in our local runs; both Docker workflows at `action_required` (read 2026-12-12); tools are dynamic, so no pin to move; no review on record. A follow-up comment was posted on 2026-12-12 (14:15Z), as on #5429. Docker's catalog had no `echelongraph-remote` entry on 2026-12-12 (the check) | n/a until merged; the entry serves the hosted endpoint | Docker's review | Docker |
+| awesome-mcp-servers (punkpeye) | **yes**: punkpeye/awesome-mcp-servers#15955 merged by punkpeye 2026-10-08T07:01:56Z (merge commit `89b9a3f946`; as recorded, the PR not re-read since); one line in 🔒 Security (README line 3769 at merge), with the Glama score badge, and still there on 2026-11-08 (line 4226 of the list's README on `main`, read from raw.githubusercontent.com; not re-read since) | no version shown (links the repo; the Glama badge tracks Glama's score) | nothing; the line points at the public repo, so it stays current | maintainer |
+| Public repo About (github.com/echelongraph/echelongraph-mcp) | description, homepage and topics equal to `github-repo-settings.json` (the check's `github-repo` row, 2026-12-12 14:35Z; #3289) | no version shown | apply the file after each release that changes it (release step 7) | someone with admin on the repo |
+| Anthropic connector directory | **submitted 2026-10-05, in review** (developer portal; hosted URL, no auth; when submitted, the endpoint served 2.6.7; in review as recorded on 2026-10-18, not re-read since). Not edited while in review: an edit resubmits it (founder, 2026-10-10). Its public page answered HTTP 404 on 2026-12-12 (the check) | shows none | Anthropic's review; reply at the founder's contact email | Anthropic |
 
 Docker's remote entry and Anthropic's directory connect to the hosted endpoint, and Smithery's
 entry named it (until 2026-10-31 Smithery's gateway proxied it; on 2026-11-08 its page answered
@@ -743,8 +743,13 @@ A release is done when all of these hold, in this order (2026-10-05). Each step 
    `FAILED: docker pin NOT pushed`, `FAILED: docker pin pushed as <sha> but NOT read back`: the push may
    have landed, so check the branch by hand before re-running; `REFUSED`). A URL it prints has any
    token in it masked. Then mirror the commit in `docker/server.yaml` here, in
-   the next commit to this directory: this file ships in the tag's tree, so the tag cannot carry its own
-   commit. `node scripts/check-mcp-listings.mjs --only=docker-pin` reads both pins and reports
+   the NEXT RELEASE's commit (the one that bumps the version), never in a commit of its own: this file
+   ships in the tag's tree, so the tag cannot carry its own commit, and any commit to this directory
+   between two releases makes it differ from the latest tag's tree, which
+   `scripts/npm-publish-mcp.sh --check-public` reports as a FAIL and a production deploy's public-source
+   check fails on (2026-12-07: a pin mirror committed on its own after 3.2.13 had to be reverted). Until
+   then `--only=docker-pin` reports this directory's pin as `pin-differs`, which is expected.
+   `node scripts/check-mcp-listings.mjs --only=docker-pin` reads both pins and reports
    `pin-differs` for each that is not the commit of npm latest's tag (3.1.4 and 3.1.5 skipped this step,
    and on 2026-11-08 the fork pinned v3.1.3 and this directory v2.7.2). Self-test:
    `scripts/pin-docker-catalog-selftest.sh`, run by every production deploy's preflight
@@ -760,8 +765,8 @@ A release is done when all of these hold, in this order (2026-10-05). Each step 
    3.1.3 and 3.1.5, and neither 3.2.0 nor 3.2.1), and does not say whether each came from
    Auto-Release or a manual sync, so after a release the fix is the founder's Admin → Sync Server.
    Then replace "Status on <date>" at the top of this file with that run's
-   table, in the next commit to this directory: this file ships in the release's tree, so it
-   cannot change between a tag and the next.
+   table, in the NEXT RELEASE's commit, with step 6's pin mirror: this file ships in the release's
+   tree, so it cannot change between a tag and the next.
 9. **Deprecate older versions**, by the founder's rule of 2026-11-08: "deprecation should be 3-4
    versions old, not the last 3 versions, if not any major issues". Done only after this release
    passes on the hosted endpoint (step 3's `/health` serves it, and the synthetic probe passes), never

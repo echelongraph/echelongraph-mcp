@@ -259,6 +259,19 @@ export function resultOf(r) {
   }
 }
 
+/** #4063: the first access line after `from` that `pred` matches, waited for (up to `timeoutMs`). The instance writes a
+ *  request's line as its answer ends, and it reaches this process through the child's stdout: a fixed sleep after the
+ *  answer read the lines before it had arrived under load, and an answered call was failed for a missing line (F4 in a
+ *  deploy preflight at load ~2.7, 2026-12-07). Undefined if none came. */
+export async function accessLine(srv, from, pred, timeoutMs = 10_000) {
+  const until = Date.now() + timeoutMs;
+  for (;;) {
+    const line = srv.access(from).find(pred);
+    if (line || Date.now() >= until) return line;
+    await sleep(25);
+  }
+}
+
 /** What every case holds of the instance after its requests: alive (a V8 abort is the failure these guard against, and
  *  says so), its /health answering 200. */
 export async function assertAlive(srv, what) {

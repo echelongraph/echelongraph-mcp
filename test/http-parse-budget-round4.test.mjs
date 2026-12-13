@@ -29,7 +29,7 @@ import http from "node:http";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { PKG_DIR } from "./server-under-test.mjs";
-import { IMAGE_SKIP, SUMMARY, assertAlive, h2cSession, health, imageBudgets, post, resultOf as resultOfAnswer, sleep, startServer, stubApi, toolCall } from "./image-server.mjs";
+import { IMAGE_SKIP, SUMMARY, accessLine, assertAlive, h2cSession, health, imageBudgets, post, resultOf as resultOfAnswer, sleep, startServer, stubApi, toolCall } from "./image-server.mjs";
 import { BATCH_PATH, ROWS, batchAnswer } from "./fixtures/match-batch.mjs";
 
 const P = await import(pathToFileURL(path.join(PKG_DIR, "dist", "httpPolicy.js")).href);
@@ -191,7 +191,10 @@ describe("#3381's round-4 review: the parse budget, on each way the fourth revie
         // 46 of 64 here were cut short, and none answered busy). A call answered "server busy" found no room before
         // its first batch, so none of its purls reached the API.
         const cut = rs.map((r) => resultOf(r)?.structuredContent).filter((sc) => sc?.state === "measured" && sc.coverage.not_sent > 0);
-        assert.ok(cut.length <= 3, `${name}: ${cut.length} calls checked in part: ${JSON.stringify(cut.map((sc) => [sc.coverage.not_sent, sc.coverage.not_sent_reason]))} (${JSON.stringify(t)})`);
+        // #4063: "a few" is at most an eighth of the calls. How many the overdraft stops mid-way depends on timing:
+        // measured 2-4 over 17 runs at load 16-33 on 8 cores (4 twice, at load ~30-31, which failed the old bound of 3
+        // in a full suite at load 31); the regression this guards is 46 of 64.
+        assert.ok(cut.length <= 8, `${name}: ${cut.length} calls checked in part: ${JSON.stringify(cut.map((sc) => [sc.coverage.not_sent, sc.coverage.not_sent_reason]))} (${JSON.stringify(t)})`);
         for (const sc of cut) assert.equal(sc.coverage.not_sent_reason, "server_busy", JSON.stringify(sc.coverage));
         rs.forEach((r, k) => {
           const sc = resultOf(r)?.structuredContent;
@@ -311,13 +314,17 @@ describe("#3381's round-4 review: the parse budget, on each way the fourth revie
         const t0 = Date.now();
         const r = await post(srv.port, c.body);
         const ms = Date.now() - t0;
-        await sleep(100);
-        return { sc: resultOf(r)?.structuredContent, ms, line: srv.access(from).find((l) => l.tool === "scan_manifest"), label };
+        // #4063: the call's own access line, waited for; `status`/`head` say what came back when a check fails.
+        const line = await accessLine(srv, from, (l) => l.tool === "scan_manifest");
+        return { sc: resultOf(r)?.structuredContent, ms, line, label, status: r.status, head: typeof r.text === "string" ? r.text.slice(0, 300) : r.code };
       };
       const idle = await attempt(band, "idle");
       assert.equal(idle.sc?.state, "invalid_input", JSON.stringify(idle.sc?.error));
       assert.match(idle.sc.error.message, new RegExp(`more than the ${MOST} bytes \\(30 MiB\\) one request may hold at once on the hosted endpoint, its body and what reading it holds together .*, so it is not read, and retrying the same call will not change that: .*; or run this server locally \\(npx -y echelongraph-mcp\\)`));
-      assert.ok(idle.ms < 3000 && idle.line?.refused === "doc_too_large", JSON.stringify(idle.line));
+      // "At once" is the instance's own count, queued_ms (what the request waited for room): through round 4 it waited
+      // past BUDGET_STARVE_MS and was answered busy. Wall-clock time is not the measure (#4063: 3,267 ms under load, with
+      // queued_ms 8); the elapsed ms stay in the message.
+      assert.ok(idle.line?.refused === "doc_too_large" && idle.line.queued_ms < B.BUDGET_STARVE_MS, `idle: ${idle.ms} ms, ${JSON.stringify(idle.line)}`);
       // 8 clients, each keeping one 64 KiB request in flight.
       const loops = Array.from({ length: 8 }, async (_, k) => {
         await sleep(k * 100);
@@ -326,9 +333,9 @@ describe("#3381's round-4 review: the parse budget, on each way the fourth revie
       await sleep(1500);
       for (let i = 1; i <= 3; i++) {
         const a = await attempt(band, `band ${i}`);
-        assert.ok(a.sc?.state === "invalid_input" && a.ms < 3000 && a.line?.refused === "doc_too_large", `${a.label}: ${a.ms} ms, ${JSON.stringify(a.line)}`);
+        assert.ok(a.sc?.state === "invalid_input" && a.line?.refused === "doc_too_large" && a.line.queued_ms < B.BUDGET_STARVE_MS, `${a.label}: ${a.ms} ms, ${JSON.stringify(a.line)}`);
         const b = await attempt(below, `below ${i}`);
-        assert.ok(b.sc && b.sc.state !== "failed" && b.sc.state !== "invalid_input" && b.line?.refused === "", `${b.label}: ${b.ms} ms, ${JSON.stringify(b.sc?.error)} ${JSON.stringify(b.line)}`);
+        assert.ok(b.sc && b.sc.state !== "failed" && b.sc.state !== "invalid_input" && b.line?.refused === "", `${b.label}: ${b.ms} ms, ${JSON.stringify(b.sc?.error)} ${JSON.stringify(b.line)} | HTTP ${b.status} ${JSON.stringify(b.head)}`);
       }
       stop = true;
       await Promise.all(loops);
@@ -374,8 +381,7 @@ describe("#3381's round-5 review: the small share counts what it took, and a JSO
       const ms = Date.now() - t0;
       assert.equal(tl.status, 200);
       assert.ok(ms < 1500, `the tools/list was answered after ${ms} ms`);
-      await sleep(100);
-      const line = srv.access(from).find((l) => l.rpc_method === "tools/list");
+      const line = await accessLine(srv, from, (l) => l.rpc_method === "tools/list");
       assert.ok(line && line.queued_ms < 500, JSON.stringify(line));
       // #3381's round-6 verification: a tools/list is tiny, and has a lane of its own (R6V-1.2) whatever the share holds.
       // A small call past that lane's bound (its document 230 KB, its answers 256 KB) is let in only within the share:

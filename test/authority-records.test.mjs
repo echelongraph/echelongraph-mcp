@@ -161,7 +161,7 @@ const RECORDS = {
       details_withheld: false, text_served: true, scores: [{ cve: "CVE-2099-41001", cvss: "9.8", severity: "Critical", cwe: ["CWE-94"] }],
       products: [{ cve: "CVE-2099-41001", product: "Apache 제품", affected: "1.0 ~ 1.4", fixed: "1.5" }], products_withheld: 0,
       credits: [{ kind: "reported", count: 1, masked: ["K*** T***"], via_withheld: false }], credits_withheld: false, language: "ko", translated: false,
-      date: "2099-11-29T01:00:00Z", published_at: "2099-11-29T01:00:00Z", first_seen_at: "2099-11-29T01:04:00Z", first_seen_backlog: false,
+      date: "2099-11-29T01:00:00Z", published_at: "2099-11-29T01:00:00Z", published_time_known: true, first_seen_at: "2099-11-29T01:04:00Z", first_seen_backlog: false,
       cve_ids: ["CVE-2099-41001"], attribution: KNVD, document_title: "CVE-2099-41001 | 아파치 제품 취약점", credit: `${KNVD}, 「CVE-2099-41001 | 아파치 제품 취약점」, ${knvdURL}`,
       echelongraph_url: "https://echelongraph.io/pulse/vendor-advisories/knvd/info-0123456789abcdef01234567",
     },
@@ -322,7 +322,7 @@ function recordProps(s) {
 const MUST = {
   jpcert_records: [JPCERT, "language (ja)", "translated (false)", "www.jpcert.or.jp", "published_at (JPCERT/CC's publication time", "first_seen_at (when EchelonGraph first stored it", "never translated"],
   cert_at_records: [CERTAT, "language (de)", "translated (false)", "www.cert.at", "title_withheld_by EchelonGraph", "nothing of EchelonGraph's stands in its place", "published_at (CERT.at's pubDate as last read)", "first_published_at (the pubDate EchelonGraph first read", "first_seen_at (when EchelonGraph first stored it", "not a statement that each CVE the warning names is exploited"],
-  kisa_knvd_records: [KNVD, "language (ko)", "translated (false)", "a post without it is never served", "masked names only", "via_withheld true", "published_at (the post's pubDate)", "first_seen_at (when EchelonGraph first stored it"],
+  kisa_knvd_records: [KNVD, "language (ko)", "translated (false)", "a post without it is never served", "masked names only", "via_withheld true", "published_at (the post's pubDate)", "published_time_known (false for a post KISA dated without a time of day: its pubDate is exactly midnight in Korea, 00:00:00 KST, and only that day in Korea is KISA's date", "first_seen_at (when EchelonGraph first stored it"],
   // TVN's other words are test/tvn-twcert-text.test.mjs's.
   tvn_records: [TVN, "the one link of TWCERT/CC's served", "https://echelongraph.io/pulse/vendor-advisories/twcert/<TVN id>", "that page answers for a record naming at least one CVE EchelonGraph holds that is not rejected, and for a record naming no such CVE only where EchelonGraph has cleared TWCERT/CC for it"],
   // JVN iPedia's other words are test/jvn-ipedia-text.test.mjs's.

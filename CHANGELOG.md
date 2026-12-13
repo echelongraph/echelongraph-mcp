@@ -6,6 +6,21 @@ with a provenance attestation by the release workflow of
 [github.com/echelongraph/echelongraph-mcp](https://github.com/echelongraph/echelongraph-mcp),
 from the commit tagged `v<version>`.
 
+## 3.2.14 — 2026-12-13
+
+`get_cve`'s `kisa_knvd_records` says when KISA dated a post without a time of day (#4112).
+
+- **`published_time_known` on each record of `kisa_knvd_records` (#4112)**: false for a post KISA dated
+  without a time of day, whose pubDate is exactly midnight in Korea (00:00:00 KST); only that day in Korea
+  is KISA's date then, not a time. The key is optional in the outputSchema, so an API older than the field
+  still parses; its records do not carry it. `docs/tools.md` says the same.
+- Tests only: the hosted endpoint's parse-budget tests wait for a request's own access line instead of a
+  fixed pause, and read "refused at once" from the instance's own `queued_ms`; the "checked in part" bound
+  is an eighth of the calls, from 17 runs measured under load (#4063). No change to the server.
+- Listings: `listings/docker/server.yaml` records the Docker catalog pin of 3.2.13's commit, the
+  listings README says that pin and its status table change only in a release's commit, never in a
+  commit of their own, and the status table is re-measured after 3.2.13.
+
 ## 3.2.13 — 2026-12-07
 
 - README: a 42-second setup video (no sound) at the top shows the hosted endpoint added in Claude and
