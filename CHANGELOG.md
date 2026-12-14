@@ -6,6 +6,21 @@ with a provenance attestation by the release workflow of
 [github.com/echelongraph/echelongraph-mcp](https://github.com/echelongraph/echelongraph-mcp),
 from the commit tagged `v<version>`.
 
+## 3.2.15 — 2026-12-14
+
+`get_cve`'s `kisa_knvd_records` carries the post's day in Korea (#4112).
+
+- **`published_on` on each record of `kisa_knvd_records` (#4112)**: the post's day in Korea as YYYY-MM-DD,
+  as `ncsc_kr_records` give it; for a post KISA dated without a time of day (`published_time_known` false)
+  it is KISA's whole date. The key is optional in the outputSchema, so an API older than the field still
+  parses; its records do not carry it. `docs/tools.md` says the same.
+- Tests only: `cve_exposure`'s tests quote the API's new method sentence for the KEV-exposure radar (10
+  tracked product queries; a service counts only when its banner names the tracked product itself, not a
+  web server or connector in front of it), and the text bound of that recorded answer is 4,508 characters
+  (#4193). No change to the server.
+- Listings: `listings/docker/server.yaml` records the Docker catalog pin of 3.2.14's commit, and the
+  status table is re-measured after 3.2.14.
+
 ## 3.2.14 — 2026-12-13
 
 `get_cve`'s `kisa_knvd_records` says when KISA dated a post without a time of day (#4112).

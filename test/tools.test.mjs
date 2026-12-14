@@ -61,7 +61,7 @@ const METHOD = "Shodan banner match on tracked products; up to 100 ip:port servi
 // The note quotes it word for word, so the #2306 guard below must see THIS string, not an
 // example. core-backend's TestExposureMethod_IsTheStringTheMCPServerTestsGuard fails until
 // this literal is updated whenever that sentence changes.
-const BACKEND_METHOD = "Shodan banner match over the radar's 22 tracked product queries, reading at most 100 ip:port services per query (the first results page); a service counts only when its banner version falls in the CVE's vulnerable CPE range and the CVE is CISA-KEV-listed or has EPSS >= 0.50. Searched every 12 h when Shodan query credits allow. last_seen is when EchelonGraph last wrote or refreshed a service's row, not when the service was observed: it is set to the time of the write when a search matches the banner, and again when a re-check finds the port still listed by Shodan InternetDB, without re-reading the banner, so a patched service can stay counted while its port stays open. A service whose row has not been written or refreshed for 21 days is dropped.";
+const BACKEND_METHOD = "Shodan banner match over the radar's 10 tracked product queries, reading at most 100 ip:port services per query (the first results page); a service counts only when its banner names the tracked product itself (not a web server or connector in front of it), the banner's version falls in the CVE's vulnerable CPE range, and the CVE is CISA-KEV-listed or has EPSS >= 0.50. Searched every 12 h when Shodan query credits allow. last_seen is when EchelonGraph last wrote or refreshed a service's row, not when the service was observed: it is set to the time of the write when a search matches the banner, and again when a re-check finds the port still listed by Shodan InternetDB, without re-reading the banner, so a patched service can stay counted while its port stays open. A service whose row has not been written or refreshed for 21 days is dropped.";
 // #2439: production's per-CVE answer for CVE-2026-87902, recorded through probe-prod.sh on
 // 2026-09-27 at 22:05Z and replayed here (the method is the backend's current sentence). Its
 // last_seen, 21:52:34.976885Z, is the poller's write time, not an observation: the KEV radar's
@@ -5204,7 +5204,9 @@ describe(`against a stub API [${ERA}]`, () => {
     // feed's first sentence alone, 45 characters shorter (2,734 measured); its bound is unchanged.
     const CASES = [
       ["exposure_radar", "exposure_radar", {}, "ok", {}, { state: "not_assessed" }, 32_084], // #2438: the state note names the windows; #2822: mcp_servers.withheld_opted_out; #3010: the thresholds sentence
-      ["cve_exposure, exposed (production's recorded answer)", "cve_exposure", { cve_id: CVE_PROD_WRITE_STAMPED }, "ok", { [PROD_CVE_PATH]: PROD_WRITE_STAMPED }, { state: "not_assessed", exposure_state: "exposed" }, 4_318],
+      // 4,318 until #4193 (2026-12-13): the backend's method sentence now says a service counts only
+      // when its banner names the tracked product itself, and the note quotes it, so 4,508 on purpose.
+      ["cve_exposure, exposed (production's recorded answer)", "cve_exposure", { cve_id: CVE_PROD_WRITE_STAMPED }, "ok", { [PROD_CVE_PATH]: PROD_WRITE_STAMPED }, { state: "not_assessed", exposure_state: "exposed" }, 4_508],
       ["cve_summary", "cve_summary", {}, "ok", {}, { state: "measured" }, 2_781],
       ["search_cves", "search_cves", CALLS.search_cves, "ok", {}, { state: "measured" }, 1_386],
       ["get_cve", "get_cve", CALLS.get_cve, "ok", {}, { state: "measured" }, 1_334],
