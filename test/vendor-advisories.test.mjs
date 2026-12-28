@@ -473,6 +473,14 @@ for (const era of [MODERN, "2025-06-18"]) {
         `get_vendor_advisory FAILED (state: invalid_input): advisory_id ${ROW_UUID} has the shape of a row's advisory_id, EchelonGraph's internal ID for an advisory (a UUID), which this tool does not take, and EchelonGraph holds no microsoft advisory whose vendor_advisory_id it is (HTTP 404). Call get_vendor_advisory again with the row's vendor and its vendor_advisory_id as advisory_id (e.g. CVE-2024-3400 for Palo Alto Networks, RHSA-2024:1234 for Red Hat). This says nothing about whether the advisory exists, and it is not a finding.`,
       );
       assert.ok(sc.notes.some((n) => n.includes("vendor_advisory_id as advisory_id")), JSON.stringify(sc.notes));
+      // #3375: the refusal's notes are its three sentences whole; none is cut at "(e.g.".
+      assert.equal(sc.notes.length, 3, JSON.stringify(sc.notes));
+      assert.ok(sc.notes[1].endsWith("(e.g. CVE-2024-3400 for Palo Alto Networks, RHSA-2024:1234 for Red Hat)."), JSON.stringify(sc.notes));
+      assert.ok(!sc.notes.some((n) => /\((?:e\.g|i\.e)\.$/.test(n)), JSON.stringify(sc.notes));
+      // Control: the split before #3375 cut this text into four, one ending "(e.g.".
+      const oldSplit = res.content[0].text.replace(/\s+/g, " ").trim().split(/(?<=[.!?])\s+/).filter(Boolean);
+      assert.equal(oldSplit.length, 4);
+      assert.ok(oldSplit.some((n) => n.endsWith("(e.g.")));
       assert.doesNotMatch(textOf(res), /The API returned no record|advisory not found/);
       assert.ok(!("data" in sc));
       // The same row's vendor and vendor_advisory_id return it, and the detail's advisory_id is the row's.
@@ -501,6 +509,28 @@ for (const era of [MODERN, "2025-06-18"]) {
       const miss = await call("get_vendor_advisory", { vendor: "redhat", advisory_id: "RHSA-2099:0001" });
       assert.equal(miss.structuredContent.state, "failed");
       assert.match(textOf(miss), /HTTP 404.*advisory not found.*The API returned no record for this request/s);
+    });
+
+    it("#3596: a 404 from a vendor whose window is on record says what is held of it, never only that the advisory was not found", async () => {
+      stub.state.coverage = { vendors: [GITHUB_REVIEWED, ...COVERAGE.vendors.filter((w) => w.vendor !== "github")] };
+      try {
+        const miss = await call("get_vendor_advisory", { vendor: "github", advisory_id: "GHSA-c9cr-34rr-8gpr" });
+        const t = textOf(miss);
+        assert.equal(miss.structuredContent.state, "failed", t);
+        assert.match(t, /HTTP 404.*advisory not found.*The API returned no record for this request/s);
+        assert.ok(t.includes("What EchelonGraph holds of GitHub Security Advisories: github ("), t);
+        assert.ok(t.includes("held only from 2017-10-24") && t.includes("held only from 2026-05-15"), t);
+        assert.ok(t.includes("so this is not a finding that the advisory does not exist."), t);
+        assert.equal(miss.structuredContent.coverage.vendor_window.vendor, "github");
+        assert.ok(miss.structuredContent.notes.some((x) => x.includes("not a finding that the advisory does not exist")), JSON.stringify(miss.structuredContent.notes));
+        // Control: a vendor with no window on record answers the plain 404, no window sentence and no coverage.
+        const none = await call("get_vendor_advisory", { vendor: "zzvendor", advisory_id: "X-1" });
+        assert.equal(none.structuredContent.state, "failed", textOf(none));
+        assert.doesNotMatch(textOf(none), /What EchelonGraph holds of/);
+        assert.equal(none.structuredContent.coverage, null);
+      } finally {
+        stub.state.coverage = COVERAGE;
+      }
     });
 
     it("#3011: both list tools' outputSchemas describe a row's advisory_id and vendor_advisory_id; get_vendor_advisory's input and its echoed advisory_id say which to pass", async () => {

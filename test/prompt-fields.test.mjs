@@ -55,6 +55,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { connect, MODERN } from "./mcp-stdio-client.mjs";
 import { PKG_DIR, serverCommand } from "./server-under-test.mjs";
+import { ROWS, batchAnswer } from "./fixtures/match-batch.mjs";
 import { SHAPED, argsOf, cutPairs, readShaped, shapedAnswers, startStub } from "./text-bound.mjs";
 
 const blocksOf = (res) => (res.content ?? []).filter((c) => c.type === "text").map((c) => c.text);
@@ -81,7 +82,7 @@ const PLAIN = {
 // no_fix_planned is a value of a remediation's kind, named by triage_cve's step 3 for a Cisco advisory
 // whose summary says no fix will be released (#3663); production's CVE-2021-44228 answer
 // (prod-shaped/cve_remediation.json) lists none, so no call here carries it either.
-const VALUES = new Set(["change_only", "not_assessed", "distro_release_unknown", "invalid_input", "not_parsed", "none_in_source", "purl_name", "github_checker", "no_fix_planned"]);
+const VALUES = new Set(["change_only", "not_assessed", "distro_release_unknown", "invalid_input", "not_parsed", "none_in_source", "purl_name", "github_checker", "no_fix_planned", "release_not_covered"]);
 
 // sbom_review's step 2: a component's ecosystem, package and version read from its purl, as the
 // prompt says (and as core-backend's matcher maps a purl: cve/matchbatch.go purlNameVersion,
@@ -249,6 +250,21 @@ const upstreamAnswers = (answers) =>
       ];
     }),
   );
+// #4469: openssl on Debian 10, a Linux release that is not covered: assessed false beside a CVE that applies, and
+// release_coverage, whose note the prompts have the model quote. One small answer, whole in the text; the cut of a long
+// list drops release_coverage from its rows, and check_sbom's note then carries the sentence (release-coverage.test.mjs).
+const ENDED_PURL = "pkg:deb/debian/openssl@1.1.1n-0+deb10u5?distro=debian-10";
+const ENDED_BODY = {
+  ecosystem: "Debian:10", ecosystem_recognised: false, package: "openssl", version: "1.1.1n-0+deb10u5", match_layer: "registry", assessed: false, not_assessed_reason: "release_not_covered",
+  cve_ids: ["CVE-2023-3817"],
+  matches: [
+    { cve_id: "CVE-2023-3817", severity: "MEDIUM", cvss_v3_score: 5.3, kev_listed: false, ransomware: false, epss_score: 0.01, effective_score: 5.3, effective_severity: "MEDIUM", score_assessed: true, match_method: "registry package", fixed_in: "1.1.1n-0+deb10u6" },
+  ],
+  count: 1, advisories_considered: 25, not_affected_count: 0, undetermined_count: 0, undetermined: [], capped: false, candidates_capped: false,
+  release_coverage: { covered: false, release: "Debian 10", since: "2024-06-30", note: "Free security support for Debian 10 ended on 30 June 2024. CVEs published since then may be missing here, so this is not an all-clear. Any CVE listed still applies." },
+};
+const ENDED_ROW = { ...ROWS.affected(0, ENDED_PURL, "openssl", ENDED_BODY.version, []), ...ENDED_BODY, matched_package: "openssl", matched_via: "purl_name" };
+const ENDED = { label: "check_sbom, openssl on Debian 10, a release that is not covered (#4469)", args: { purls: [ENDED_PURL] }, answers: { "/api/v1/public/cves/match/batch": batchAnswer([ENDED_ROW]) } };
 const UPSTREAM = { label: "check_sbom, an upstream row: libcrypto3 3.3.6-r0, upstream=openssl (#2836)", args: { purls: [UPSTREAM_PURL] } };
 
 // a < b, a = b or a > b (-1, 0, 1) for release versions of dot-separated numbers; undefined for
@@ -482,6 +498,8 @@ describe("#2799: what each prompt names is in the text its tools return, at the 
       // registry list's text, like the withFixedIn case's, keeps only its first matches, and its note says how many
       // it leaves out (fixed-in-dispute.test.mjs holds fixed_in_dispute on every match a cut list keeps).
       [{ ecosystem: "npm", package: "lodash", version: "4.17.15" }, { [djangoPath]: DISPUTE.match }],
+      // #4469: one match, exempt from the cap as lodash is, here for release_coverage and advisories_considered.
+      [{ ecosystem: "Debian:10", package: "openssl", version: ENDED_BODY.version }, { [djangoPath]: ENDED_BODY }],
     ];
     const carried = new Set();
     let named;
@@ -497,7 +515,7 @@ describe("#2799: what each prompt names is in the text its tools return, at the 
       const shown = JSON.parse(blocksOf(res)[0]);
       t.diagnostic(`${JSON.stringify(args)}: first text block ${blocksOf(res)[0].length} characters, ${shown.matches.length} matches, each with ${Object.keys(shown.matches[0]).join(", ")}`);
       assert.equal(shown.matches.length, res.structuredContent.data.matches.length, `${JSON.stringify(args)}: matches left out of the text`);
-      assert.ok(shown.matches.length === 200 || answers === withFixedIn || args.package === "lodash", `${JSON.stringify(args)}: ${shown.matches.length} matches, not the cap of 200`);
+      assert.ok(shown.matches.length === 200 || answers === withFixedIn || args.package === "lodash" || args.package === "openssl", `${JSON.stringify(args)}: ${shown.matches.length} matches, not the cap of 200`);
       for (const f of heldTo(`check_affected ${JSON.stringify(args)}`, res, named)) carried.add(f);
     }
     allCarried(t, "am_i_affected", named, carried, ["check_affected"]);
@@ -593,6 +611,9 @@ describe("#2799: what each prompt names is in the text its tools return, at the 
     const [upRow] = JSON.parse(blocksOf(upstream)[0]).results;
     assert.deepEqual([upRow.purl, upRow.verdict, upRow.package, upRow.matched_package, upRow.matched_via], [UPSTREAM_PURL, "affected", "openssl", "openssl", "upstream"], "the upstream case is not shown as core-backend answers it");
     for (const f of heldTo(UPSTREAM.label, upstream, named, derived)) carried.add(f);
+    // #4469: a row on a Linux release that is not covered, with its release_coverage.
+    assert.ok(named.includes("release_coverage"), "sbom_review no longer names release_coverage");
+    for (const f of heldTo(ENDED.label, await call("check_sbom", ENDED.args, ENDED.answers), named, derived)) carried.add(f);
     // #2841: cve_remediation for the first CVEs of the list, on its longest production-shaped answer;
     // and (#3013's review) get_vendor_advisory, which the list reads a vendor's step from where
     // cve_remediation's data or text leaves out that item's text.
@@ -953,6 +974,8 @@ describe("#2799: what each prompt names is in the text its tools return, at the 
       for (const f of heldTo(c.label, res, named)) carried.add(f);
     }
     for (const f of heldTo(LOG4J_2834.label, await call("check_sbom", LOG4J.args, withFixedIn(shapedAnswers(LOG4J))), named)) carried.add(f);
+    assert.ok(named.includes("release_coverage"), "workload_triage no longer names release_coverage"); // #4469
+    for (const f of heldTo(ENDED.label, await call("check_sbom", ENDED.args, ENDED.answers), named)) carried.add(f);
     const g = caseOf("get_cve, CVE-2021-44228");
     for (const f of heldTo(g.label, await call(g.tool, argsOf(g), shapedAnswers(g)), named)) carried.add(f);
     // #3270: step 5 reads matches_truncated's kev_listed_cve_ids and ransomware_cve_ids, which only

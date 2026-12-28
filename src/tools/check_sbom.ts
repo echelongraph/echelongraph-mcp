@@ -19,6 +19,7 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod";
 import { answering, FULL_ARG, TEXT_BUDGET_DESCRIPTION, type Again, type DataCut, type LeaveLast, type RowKeep, type TextCut, type ThinLevel } from "../textBudget.js";
+import { creditsForPurls, takeCredits } from "../advisoryCredit.js";
 import { boundedRecord } from "../inputBounds.js";
 import { PARSE_BUDGET_BYTES, WEIGHT_MANIFEST_ENTRY, documentCost, tooLargeToHold, type DocumentCost } from "../parseBudget.js";
 import type { Reservation, ReserveFor } from "../runtime.js";
@@ -135,7 +136,7 @@ export const CHECK_SBOM_ROUTING =
 export const CHECK_SBOM_DESCRIPTION =
   "Check a dependency list against EchelonGraph's advisory corpus, one verdict per component. " +
   CHECK_SBOM_ROUTING +
-  " Pass purls (package URLs, up to 2,000 distinct, 10,000 with repeats) or sbom (a CycloneDX or SPDX JSON document, up to 5,000,000 characters). This server reads the document's purls; only they are sent to the API, in POST bodies of at most 200, never in a URL; the document itself is not sent on. Run from npm, this server is on your machine; over the hosted endpoint (mcp.echelongraph.io) it is EchelonGraph's, and the document is the request body, accepted up to 6 MiB. data.results holds one row per component sent, in order, with verdict (affected, not_affected, undetermined or not_assessed), not_assessed_reason, cve_ids, matched_package and matched_via (a deb or apk purl's upstream qualifier matches as its source package); each match carries fixed_in (the next unaffected version) or null with fixed_in_reason. data.summary counts the verdicts. not_affected is the only clean verdict: not_assessed (no verdict, as for a deb, apk or rpm purl without a distro qualifier naming its release, which EchelonGraph does not guess) and undetermined are not, and the note counts both. The API allows 1,200 components a minute per caller; on a 429 the tool waits out Retry-After, up to 50 seconds a call, then answers what it has, the rest in data.not_sent_purls, not clean. Input with more than 2,000 distinct purls is refused, not truncated." +
+  " Pass purls (package URLs, up to 2,000 distinct, 10,000 with repeats) or sbom (a CycloneDX or SPDX JSON document, up to 5,000,000 characters). This server reads the document's purls; only they are sent to the API, in POST bodies of at most 200, never in a URL; the document itself is not sent on. Run from npm, this server is on your machine; over the hosted endpoint (mcp.echelongraph.io) it is EchelonGraph's, and the document is the request body, accepted up to 6 MiB. data.results holds one row per component sent, in order, with verdict (affected, not_affected, undetermined or not_assessed), not_assessed_reason, cve_ids, matched_package and matched_via (a deb or apk purl's upstream qualifier matches as its source package); each match carries fixed_in (the next unaffected version) or null with fixed_in_reason. data.summary counts the verdicts. not_affected is the only clean verdict: not_assessed (no verdict, as for an ended Linux release, or a deb, apk or rpm purl without a distro qualifier naming its release, which EchelonGraph does not guess) and undetermined are not. The API allows 1,200 components a minute per caller; on a 429 the tool waits out Retry-After, up to 50 seconds a call, then answers what it has, the rest in data.not_sent_purls, not clean. Input with more than 2,000 distinct purls is refused, not truncated." +
   " " +
   TEXT_BUDGET_DESCRIPTION +
   " Cut, each row keeps index, purl, verdict, not_assessed_reason and cve_ids at least, each match its fixed_in while kept; not_affected rows leave the text first, then not_assessed ones; not_sent_purls keeps its first 10.";
@@ -727,7 +728,7 @@ export async function checkSbom<F extends FailureLike>(deps: CheckSbomDeps<F>, a
         ...sendingCoverage(g, x.purls.length, field(data, "summary")),
       },
       freshness: null,
-      notes: [DISTRO_NOTE, CLEAN_NOTE, MEASURED_AT_NOTE, FRESHNESS_NOTE],
+      notes: [DISTRO_NOTE, CLEAN_NOTE, MEASURED_AT_NOTE, FRESHNESS_NOTE, ...takeCredits(data, creditsForPurls(x.purls))], // #4411: the credits
     }, sbomText(g.sent));
   } catch (e) {
     return deps.crashed(tool, e);

@@ -587,6 +587,11 @@ function installedVerdictSentence(asked: { ecosystem: string; package: string; v
   return `For the installed version asked (${who}), installed.verdict is ${verdict ?? "not given"} and fixed_in is null: ${reason}.`;
 }
 
+// #4367: the API leaves a tagged link into one of its listed collections out of fix_references (NVD tags the
+// Metasploit module for CVE-2024-1709 "Patch"), so an empty list no longer says that nothing is tagged (#4379).
+const FIX_REFERENCES_EMPTY =
+  "fix_references is empty: no reference of the CVE record is both tagged as a patch or mitigation (Patch or Mitigation by NVD, patch or mitigation by the CNA) and counted by the API as a possible fix. A tagged link into a collection of exploits, detection rules, CVE records, advisories or packages, Metasploit's for example, is left out, so this is not a finding that no reference is tagged, or that no fix exists.";
+
 export type CveRemediationArgs = { cve_id: string; ecosystem?: string; package?: string; version?: string };
 
 export async function cveRemediation(args: CveRemediationArgs): Promise<ToolResult> {
@@ -676,7 +681,7 @@ export async function cveRemediation(args: CveRemediationArgs): Promise<ToolResu
       said.push(
         refs.length
           ? `fix_references lists ${refs.length} reference${refs.length === 1 ? "" : "s"} the CVE record tags as a patch or mitigation (NVD's Patch or Mitigation, or the CNA's patch or mitigation), each with the tags as written.`
-          : "No reference of the CVE record is tagged as a patch or mitigation, in NVD's spelling (Patch, Mitigation) or the CNA's (patch, mitigation).",
+          : FIX_REFERENCES_EMPTY,
       );
     }
     if (reported === null) said.push("The answer carries no failed_sections, so an empty section may be one the API could not read, not a finding of none.");

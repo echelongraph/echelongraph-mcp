@@ -109,6 +109,17 @@ const ANSWERS = {
     eg_likelihood: { ...KEV_NO_EPSS, exploited_sources: ["eu_kev"], summary: "No FIRST EPSS probability is on record, so the likelihood is unknown, not low. Confirmed exploitation, apart from the probability: ENISA EU KEV (Source: ENISA EUVD)." },
     eg_priority: DEFAULT_PRIORITY,
   }),
+  // #4284 (scorer v4.2): KEV-listed with an impact of 10.0, so the score is the impact and no note is
+  // added; the summary says CISA KEV lists it (through v4.1 it read "no CISA KEV listing ... raises it").
+  "CVE-2099-28797": record("CVE-2099-28797", {
+    cvss_v3_score: 10.0, kev_listed: true, echelongraph_score: 10.0, echelongraph_severity: "CRITICAL", echelongraph_risk: 100, echelongraph_ssvc_decision: "Act",
+    score_factors: { algorithm_version: "v4.2", rule_triggered: "kev_exploitation" },
+    eg_severity: {
+      ...sevCVSS(10.0, "CRITICAL"),
+      summary: "CVSS 10.0 CRITICAL (NVD CVSS v3): impact alone; exploitation signals (KEV listings, EPSS, the EG-KEV tier) never raise it. CISA KEV lists this CVE: confirmed exploitation, which the EG Score and EG Risk count and EG Likelihood reports apart from its probability.",
+    },
+    eg_likelihood: KEV_NO_EPSS, eg_priority: KEV_PRIORITY,
+  }),
   // Scored before v4.0: no components.
   "CVE-2099-28794": record("CVE-2099-28794", {
     kev_listed: true, echelongraph_score: 9.0, echelongraph_severity: "CRITICAL", echelongraph_risk: 96, echelongraph_ssvc_decision: "Act",
@@ -192,6 +203,16 @@ describe("#2879 get_cve: eg_severity, eg_likelihood and eg_priority", () => {
       note,
     );
     assert.ok(note.includes(" eg_likelihood.probability is null: no FIRST EPSS probability is on record for CVE-2099-28790, so report its likelihood as unknown, not low."), note);
+  });
+
+  it("#4284: a KEV-listed CVE's v4.2 severity summary is relayed whole, saying CISA KEV lists it", async () => {
+    const { res, note } = await call("CVE-2099-28797");
+    const sev = res.structuredContent.data.eg_severity;
+    assert.deepEqual(sev, ANSWERS["CVE-2099-28797"].eg_severity, "eg_severity relayed whole");
+    assert.match(sev.summary, /CISA KEV lists this CVE: confirmed exploitation, which the EG Score and EG Risk count and EG Likelihood reports apart from its probability\.$/);
+    // Nothing the MCP adds reads the CVE as unlisted.
+    assert.doesNotMatch(textBlocks(res).join(" "), /no CISA KEV listing|not on KEV/);
+    assert.doesNotMatch(note, /eg_severity is the impact severity/, "the score is the impact: no note");
   });
 
   it("KEV with no CVSS: severity not yet published, the 9.0 a floor for exploitation", async () => {

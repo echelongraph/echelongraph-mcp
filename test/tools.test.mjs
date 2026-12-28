@@ -3439,6 +3439,32 @@ describe(`against a stub API [${ERA}]`, () => {
         assert.ok(gone.includes(`(e) ${name}: its outputSchema's success branch has no described field ${p}`), gone.join("\n"));
       }
     });
+    // #4414: an entry GitHub copied from NVD's feed counts like a second source in our confidence and in its label,
+    // cvss.agreement, and the text of both fields says so in get_cve's and search_cves' outputSchemas.
+    it("#4414: score_confidence's and score_factors' field texts say that they count GitHub's unreviewed copies; control: 3.2.16's texts fail (e), for each field and tool", () => {
+      assert.match(REQUIRED.SCORE_CONFIDENCE_COPIES, /^It also counts entries that GitHub copied from NVD's feed without review, so for those CVEs it can be higher than it would be without the copy\.$/);
+      assert.match(REQUIRED.CVSS_AGREEMENT_COPIES, /^cvss\.agreement compares the CVSS scores EchelonGraph read\. It also counts entries that GitHub copied from NVD's feed without review, so for those CVEs "unanimous" can mean one rating read twice\.$/);
+      assert.deepEqual(cutProblems(served).filter((p) => /score_(?:confidence|factors)/.test(p)), []);
+      const docs = fs.readFileSync(new URL("../docs/tools.md", import.meta.url), "utf8").replace(/\s+/g, " ");
+      assert.ok(docs.includes(REQUIRED.SCORE_CONFIDENCE_COPIES), "docs/tools.md does not say what score_confidence counts");
+      const records = { get_cve: ["data.", (d) => d], search_cves: ["data.cves[].", (d) => d.properties.cves.items] };
+      const sentences = { score_confidence: REQUIRED.SCORE_CONFIDENCE_COPIES, score_factors: REQUIRED.CVSS_AGREEMENT_COPIES };
+      for (const [name, [at, record]] of Object.entries(records)) {
+        for (const [field, sentence] of Object.entries(sentences)) {
+          const reverted = cutProblems({
+            ...served,
+            tools: served.tools.map((t) => {
+              if (t.name !== name) return t;
+              const o = structuredClone(t.outputSchema);
+              const f = record(o.oneOf.find((b) => b.properties.state.enum.includes("measured")).properties.data).properties[field];
+              f.description = f.description.replace(sentence, "").trim();
+              return { ...t, outputSchema: o };
+            }),
+          });
+          assert.ok(reverted.includes(`(e) ${name}: the description of ${at}${field} in its outputSchema lacks: ${sentence}`), reverted.join("\n"));
+        }
+      }
+    });
     // #3016: hosted cve_exposure CVE-2024-3400 (CISA-KEV) served kev_listed false beside
     // kev_catalog_listed true (2026-10-10), and the outputSchema gave the three flags no text, so a
     // client reading data alone could report a KEV CVE as not on KEV. Each flag's text says what it

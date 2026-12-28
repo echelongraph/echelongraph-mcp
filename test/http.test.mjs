@@ -579,7 +579,10 @@ describe("#2747: the large-body cap and slots", { timeout: 60_000 }, () => {
     // #2775: refused only once its wait for the slot ran out, and its line says how long it waited.
     await waitFor(() => accessLines(srv).slice(linesBefore).some((l) => l.refused === "large_body_busy"), "the refusal's access line");
     const refusedLine = accessLines(srv).slice(linesBefore).find((l) => l.refused === "large_body_busy");
-    assert.ok(refusedLine.slot_wait_ms >= 300 && refusedLine.slot_wait_ms < 2000, JSON.stringify(refusedLine));
+    // #4235: the 300 ms wait runs on libuv's timer clock, which counts whole milliseconds, while the server measures it
+    // with Date.now(), so a wait that ran out can read just under 300 (3.2.15's daily published-tarball run logged 299).
+    // A refusal with no wait logs 0, so 295 still tells a wait that ran out from no wait at all.
+    assert.ok(refusedLine.slot_wait_ms >= 295 && refusedLine.slot_wait_ms < 2000, JSON.stringify(refusedLine));
     // #2775: a chunked body (no Content-Length) that crosses 64 KiB while the slot is held waits too, and is refused
     // once its wait runs out, promptly, with what it had not sent discarded.
     const chunkedAt = Date.now();

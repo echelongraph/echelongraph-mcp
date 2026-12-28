@@ -61,6 +61,10 @@ not mean the CVE is harmless. Its `score_confidence` is `NONE`, and `score_unass
 says why: no source has yet published severity data EchelonGraph can score, or the record was
 rejected (withdrawn) by its numbering authority, and a rejected record is never scored.
 
+On a scored CVE, `score_confidence` says how confident EchelonGraph is in its score. It also counts
+entries that GitHub copied from NVD's feed without review, so for those CVEs it can be higher than
+it would be without the copy.
+
 Both tools relay the API's JSON as it was sent, and the note says what the score is, for
 `get_cve` per CVE and for `search_cves` per row, naming each CVE it is about:
 
@@ -290,7 +294,10 @@ from an API older than the field). This server relays each NCSC-KR record whole 
 in order, and leaves out whole only one that does not, naming it in the note; it never shortens a
 string of one, and the structured cut never shortens a string. `get_vendor_advisory`'s note names an
 NCSC (Korea) advisory by its attribution and link, never by NCSC's title (a note's sentences fold its
-non-breaking spaces): the title is whole in `data.authority_record`.
+non-breaking spaces): the title is whole in `data.authority_record`. A 404 from a vendor whose window is on
+record says what EchelonGraph holds of that vendor (its window, in `coverage.vendor_window`), so an advisory from
+outside that window, such as an unreviewed GitHub advisory published before 2026-05-15, is not read as one that
+does not exist (#3596).
 
 `get_vendor_advisory` reads that page too: with `vendor` `jpcert`, `cert-at`, `knvd`, `twcert`, `jvn` or `ncsc-kr` and
 `advisory_id` the record's id (for `twcert`, a TVN id; for `jvn`, a JVNDB id; for `ncsc-kr`, a board id such as
@@ -404,13 +411,17 @@ the answer does not say when any service it counts was observed (see [Structured
 affected, by one of two lookup paths:
 
 - **CPE path** — `product` and `version`. `product` is the NVD CPE product token (`openssl`,
-  `nginx`), which can differ from a package name. It returns the CVEs whose NVD CPE match
-  criteria name that product with a version range that includes the version. It matches the
+  `nginx`), which can differ from a package name. It returns the CVEs whose CPE data names
+  that product with a version range that includes the version. That data is NVD's or, until NVD has added
+  its own, built from the CVE record; the answer doesn't say which. It matches the
   token across vendors, so each match carries `cpe_vendor` and `vendor_unknown`: a match with
-  `vendor_unknown` true is real, but its vendor is not verified to be yours.
+  `vendor_unknown` true is real, but its vendor is not verified to be yours. This path compares most
+  versions it cannot really order, such as a Linux distribution's `3.0.11-1~deb12u2`, by their digits
+  and letters, and can then answer "not affected" where it should say "undetermined". Look such a
+  package up on the registry path (`Debian:12`, `Alpine:v3.20`), which orders Debian's and Alpine's.
 - **Registry path** — `ecosystem` (`npm`, `PyPI`, `Maven`, …), `package` and `version`. Each CVE
-  named by the OSV advisory records EchelonGraph holds for the package, and each CVE no advisory
-  record holds whose CVE record's CNA names the package by package URL (`match_method`
+  that the advisory ranges this check reads (from OSV.dev, which also carries GitHub's advisories) name the package for, and each
+  CVE none of them does whose CVE record's CNA names the package by package URL (`match_method`
   `cna package url`, decided on that statement alone; below), is decided against the version
   once, as affected (one match), not affected (`not_affected_count`) or undetermined
   (`undetermined_count`). A package only CNA records name is never answered clean: it stays
@@ -421,11 +432,21 @@ affected, by one of two lookup paths:
   rows, and each CVE only its CNA names the package for once, decided or not: a CVE stored as two
   rows and cleared counts 2 in `advisories_considered` and 1 in `not_affected_count`.
 
+**0 matches is not proof that a version is safe.** The check does not read every range EchelonGraph
+holds, and a new or corrected range can reach it later than its source published it. For one CVE,
+`get_cve`'s `affected_ranges` gives the versions its own record names. `check_sbom` and
+`scan_manifest` go through the same matcher, so the same holds for them.
+
+**Credits.** Every answer of the registry path, and every answer of `check_sbom` and
+`scan_manifest`, names the databases its ranges come from, with their licences, once in `notes`:
+one line for language packages, one for Alpine and Debian packages, both where a list holds both.
+
 Read `assessed` before `count`. `assessed` false means the lookup did not evaluate the
 component, and `not_assessed_reason` says why: `product_not_in_cpe_corpus`,
 `package_not_cpe_nameable`, `candidate_load_pending` (with `degraded` true),
 `candidate_window_truncated`, `package_not_in_advisory_corpus` or `no_decidable_advisory`. The
-result's `state` is then `not_assessed`, and its `count` of 0 never means "not affected". A CVE
+result's `state` is then `not_assessed`, and its `count` of 0 never means "not affected".
+`release_not_covered` is the one reason that can stand beside CVEs (below). A CVE
 whose advisory range, or CNA statement, cannot be decided at this version is counted in
 `undetermined_count` (up to 50 listed in `undetermined`, each with its `reason`) and is never
 reported as safe. `capped`
@@ -433,6 +454,16 @@ says the match list stopped at its cap, and `candidates_capped` that not every c
 loaded. A failed advisory lookup (`advisory_lookup_failed`) comes back as a failure. Each match
 keeps `kev_listed`, `ransomware`, `epss_score`, `effective_score`, `effective_severity` and
 `score_assessed` as the API sent them.
+
+**Linux releases that are not covered.** Where a release's free security support has ended (Debian
+10, Alpine 3.20), or EchelonGraph's source no longer covers it, CVEs published since then may be
+missing. The answer is then never clean: `assessed` is false with `not_assessed_reason`
+`release_not_covered`, `not_affected_count` is 0, and `release_coverage` gives the `release`, the
+day `since` when, and `note`, the sentence for readers, which the result's note quotes. The CVEs
+listed still apply. In `check_sbom` such a row keeps the verdict `affected` where it lists CVEs, and
+is `not_assessed` where it lists none; the note names each release once, with its sentence, since a
+cut of a long list drops `release_coverage` from the rows. An answer made of such rows alone has
+the `state` `not_assessed`.
 
 A registry match also carries `interval`, the affected interval that holds the version
 (`introduced`, and `fixed`, exclusive, or `last_affected`, inclusive): the advisory's, or, where
@@ -449,7 +480,7 @@ or recorded fix may hold it affected. A record that cannot decide it (no version
 range, or one recorded fix that `fixed_in` is at or past) does not, so the same lookup at
 `fixed_in` itself can come back undetermined rather than not affected. A CPE
 match carries no `fixed_in`, since the end of a CPE version range is not a fix. Once
-EchelonGraph's API serves it, a CPE match carries that end in its own field, as NVD states it,
+EchelonGraph's API serves it, a CPE match carries that end in its own field, as its source states it,
 `cpe_version_end_excluding` (the first version the matched range no longer holds) or
 `cpe_version_end_including` (the last one it holds), absent where the range sets no end. Only the
 first cut level of the text and the first thinned level of `data` keep them, so a CPE answer cut
@@ -489,7 +520,7 @@ and one that serves it reads a CNA's ranges only where it applies them and only 
 matches to the package.
 
 Since EchelonGraph's API serves it (#3757, from 2026-11-11), the registry path also decides a CVE
-that no OSV advisory record names the package for, where the CVE record's CNA names the package by
+that no advisory range it reads names the package for, where the CVE record's CNA names the package by
 its package URL (purl), for a language registry's package (npm, PyPI, Maven, Go, crates.io,
 RubyGems, NuGet, Packagist, Hex, Pub, SwiftURL and GitHub Actions; never a Linux distribution's,
 whose packages are fixed by backports a CNA's versions do not show, nor CRAN, Hackage, CocoaPods,
@@ -512,8 +543,10 @@ the CNA records were read to; `check_sbom` and `scan_manifest` answer that compo
 and `cve_remediation`'s installed verdict for such a CVE is `affected` or `not_assessed`, never
 `not_affected`. `check_affected`'s note names the matches made so, and the notes of `check_sbom` and
 `scan_manifest` count them; where the answer stays `assessed` false with `advisories_considered`
-above 0, `check_affected`'s note says how many CVE records' CNAs name the package, that none calls
-the version affected, and so that the package name is not in doubt.
+above 0, `check_affected`'s note says how many CVE records' CNAs name the package, that the name
+entered is the one those records use, and that none of them was decided to affect the version. It
+does not say none calls the version affected: an `undetermined` row can carry a statement that does
+(#3840).
 
 Known gap (#3825): beside advisory records, `check_affected`, `check_sbom` and `scan_manifest`
 count such a CVE in `not_affected_count` where its CNA calls the version unaffected (production,

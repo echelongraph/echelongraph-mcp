@@ -410,7 +410,7 @@ for (const era of ERAS) {
     it("am_i_affected passes the arguments to check_affected as given, and carries the not-assessed wording", async () => {
       const t = textOf(await client.getPrompt({ name: "am_i_affected", arguments: { ecosystem: "npm", package: "lodash", version: "4.17.20" } }));
       assert.ok(t.includes(`check_affected with these arguments: {"ecosystem":"npm","package":"lodash","version":"4.17.20"}`), t);
-      assert.match(t, /assessed false: NOT ASSESSED/);
+      assert.match(t, /assessed false with any other not_assessed_reason: NOT ASSESSED/); // #4469: release_not_covered has its own lines (release-coverage.test.mjs)
       assert.match(t, /never report it as not affected or clean/);
     });
     it("sbom_review passes the document to check_sbom and states each ordering key", async () => {
@@ -679,7 +679,7 @@ for (const era of ERAS) {
       const line = (tool) => t.split("\n").find((l) => l.startsWith(`- ${tool}:`)) ?? "";
       const affected = line("check_affected");
       assert.match(affected, /A registry match carries fixed_in, [^.]*, or null with fixed_in_reason, which is not a finding that no fix exists\./, affected);
-      assert.match(affected, /A CPE match carries no fixed_in: the end of the NVD range it matched, cpe_version_end_excluding or cpe_version_end_including, is not a fix\./, affected);
+      assert.match(affected, /A CPE match carries no fixed_in: the end of the CPE range it matched, cpe_version_end_excluding or cpe_version_end_including, is not a fix\./, affected);
       const sbom = line("check_sbom");
       assert.match(sbom, /Each match carries fixed_in, or null with fixed_in_reason/, sbom);
       assert.match(sbom, /A deb, apk or alpine purl with an upstream qualifier \(upstream=name, or upstream=name@version\) is checked as the source package it names, which is how Debian and Alpine file advisories: its row says matched_via upstream, with that name as matched_package\./, sbom);

@@ -320,10 +320,11 @@ describe("#3132's review: the synthetic's 201-purl probe keeps compact matches, 
 
   // #3270: 3.0.2 kept 54 rows here, each match without epss_score or score_assessed; the compact
   // level now keeps both, and 43 rows fit, as on 3.0.0, each with every field a prompt ranks by.
+  // #4411: 41 since the answer carries its two credits (some 1,000 characters of licence terms, which every answer owes).
   it("rows leave with their compact matches: every row kept keeps each match's kev_listed and fixed_in, and the rows kept are the first, in input order", async () => {
     const sc = await call({ purls: SBOM_PROBE_PURLS });
     const rows = sc.data.results;
-    assert.ok(rows.length < 201 && rows.length >= 43, `${rows.length} rows kept (3.0.0 kept 43 thinned)`);
+    assert.ok(rows.length < 201 && rows.length >= 41, `${rows.length} rows kept (3.0.0 kept 43 thinned)`);
     assert.deepEqual(sc.truncated.results, { total: 201, returned: rows.length, thinned: true });
     assert.deepEqual(rows.map((r) => r.index), [...Array(rows.length).keys()]);
     for (const r of rows) {
@@ -368,12 +369,14 @@ describe("#3132's review: the synthetic's 201-purl probe keeps compact matches, 
     // Control: the replay is the served answer.
     const served = replay(S.SBOM_ROW_LEVELS);
     assert.deepEqual(served, sc);
-    assert.equal(served.data.results.length, 43);
+    assert.equal(served.data.results.length, 41); // #4411: 43 before the credits
     const withReason = S.SBOM_ROW_LEVELS.map((l) => (l.keep === S.SBOM_ROW_COMPACT ? { ...l, keep: S.SBOM_ROW_COMPACT.map((k) => (Array.isArray(k) && k[0] === "matches" ? ["matches", [...k[1], "fixed_in_reason"]] : k)) } : l));
     assert.notDeepEqual(withReason, S.SBOM_ROW_LEVELS);
     const kept = replay(withReason);
     assert.ok(JSON.stringify(kept).length <= STRUCTURED_BUDGET);
-    assert.equal(kept.data.results.length, 42, "with fixed_in_reason kept compact the probe keeps as many rows: the measurement behind sbom_review's clause changed, so check it again");
+    // #4411: with the credits in the answer the probe keeps 41 rows either way, so it no longer shows this cost (42 of 43
+    // before). The image mixes below showed it too; they were not measured again with fixed_in_reason kept.
+    assert.equal(kept.data.results.length, 41, "with fixed_in_reason kept compact the probe keeps as many rows: the measurement behind sbom_review's clause changed, so check it again");
   });
 
   it("the page size the note names holds: a call of that many of the probe's purls keeps every row", async () => {
@@ -1014,10 +1017,10 @@ describe("#3269's second review: a capped affected row never goes below its floo
   // sentence). Round 2 (1074cc51) kept 45, 41, 61 and 59, each under its floor: 1, 0, 1 and 3
   // of them with every match.
   for (const [label, purls, least] of [
-    ["five Debian 12 purls and 150 of an image's (40 affected)", () => [...purlsOf(DEBIAN), ...imageMix(150, 40, "deb").results.map((r) => r.purl)], 16],
-    ["linux-libc-dev 6.1.55-1 and 150 of an image's (40 affected)", () => [LIBC.purl, ...imageMix(150, 40, "deb").results.map((r) => r.purl)], 32],
-    ["linux-libc-dev 6.1.55-1 and 300 of an image's (60 affected)", () => [LIBC.purl, ...imageMix(300, 60, "deb").results.map((r) => r.purl)], 31],
-    ["Juice Shop 11.1.2 with magento/community-edition 2.3.0, and 150 more purls (40 affected)", () => [...purlsOf(JS_MAGENTO), ...imageMix(150, 40).results.map((r) => r.purl)], 23],
+    ["five Debian 12 purls and 150 of an image's (40 affected)", () => [...purlsOf(DEBIAN), ...imageMix(150, 40, "deb").results.map((r) => r.purl)], 15], // #4411: 16, 32, 31 and 23 before the credits
+    ["linux-libc-dev 6.1.55-1 and 150 of an image's (40 affected)", () => [LIBC.purl, ...imageMix(150, 40, "deb").results.map((r) => r.purl)], 30],
+    ["linux-libc-dev 6.1.55-1 and 300 of an image's (60 affected)", () => [LIBC.purl, ...imageMix(300, 60, "deb").results.map((r) => r.purl)], 29],
+    ["Juice Shop 11.1.2 with magento/community-edition 2.3.0, and 150 more purls (40 affected)", () => [...purlsOf(JS_MAGENTO), ...imageMix(150, 40).results.map((r) => r.purl)], 22],
   ]) {
     it(`${label}: every affected row kept keeps at least its floor, the rest leave whole, named by index`, async () => {
       const list = purls();

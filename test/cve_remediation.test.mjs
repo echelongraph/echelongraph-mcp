@@ -674,7 +674,7 @@ for (const era of ERAS) {
       const note = noteOf(res);
       assert.match(note, /fix_status for CVE-2026-69486 is fix_referenced \(basis patch_evidence_reference_only\), the API's fix-status rule\./);
       assert.match(note, /fix_references lists 1 reference the CVE record tags as a patch or mitigation \(NVD's Patch or Mitigation, or the CNA's patch or mitigation\), each with the tags as written\./);
-      assert.doesNotMatch(note, /No reference of the CVE record is tagged/);
+      assert.doesNotMatch(note, /fix_references is empty/);
     });
 
     it("#3076 third pass: a vendor's released-fix statement with no version is said for what it is, never a version", async () => {
@@ -815,7 +815,14 @@ for (const era of ERAS) {
       // #3767: fixed_branches holds the advisory records' ranges, never the CVE record's own CNA ranges (#3757).
       assert.match(note, /fixed_branches is empty: no advisory record's affected package range is on record \(the CVE record's own CNA ranges are not listed in it\), which is not a finding that no fix exists\./);
       assert.match(note, /No vendor advisory on record names CVE-2099-30002, which is not a finding that no vendor published a fix\./);
-      assert.match(note, /No reference of the CVE record is tagged as a patch or mitigation, in NVD's spelling \(Patch, Mitigation\) or the CNA's \(patch, mitigation\)\./);
+      // #4379: since #4367 the API leaves tagged links into collections out, so an empty list is not "nothing is tagged".
+      assert.ok(
+        note.includes(
+          "fix_references is empty: no reference of the CVE record is both tagged as a patch or mitigation (Patch or Mitigation by NVD, patch or mitigation by the CNA) and counted by the API as a possible fix. A tagged link into a collection of exploits, detection rules, CVE records, advisories or packages, Metasploit's for example, is left out, so this is not a finding that no reference is tagged, or that no fix exists.",
+        ),
+        note,
+      );
+      assert.doesNotMatch(note, /No reference of the CVE record is tagged/);
       // Every sentence that speaks of "no fix" says it is not a finding.
       for (const u of note.split(/(?<=\.)\s+/)) if (/no fix/i.test(u)) assert.match(u, /not a finding/, u);
       assert.doesNotMatch(note, /\b(unpatched|no fix is available)\b/i);

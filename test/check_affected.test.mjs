@@ -134,8 +134,9 @@ describe(`check_affected against a stub of ${PATH} [${ERA}]`, () => {
     // The description says what each path covers, and that undetermined is not safe.
     assert.match(tool.description, /The CPE path takes product/);
     assert.match(tool.description, /The registry path takes ecosystem/);
-    assert.match(tool.description, /reported as undetermined \(undetermined_count, and up to 50 of them in undetermined\), never as safe/);
+    assert.match(tool.description, /On the registry path a CVE undecidable at this version is reported as undetermined \(undetermined_count\), never as safe; the CPE path can't order a distribution's version/);
     assert.match(tool.description, /a count of 0 there is not a finding of not affected/);
+    assert.match(tool.description, /0 matches is no proof of safety/); // #4411
     assert.match(tool.description, /travel in request headers, never in the URL/);
   });
 
@@ -305,7 +306,7 @@ describe(`check_affected against a stub of ${PATH} [${ERA}]`, () => {
       const docs = readFileSync(new URL("../docs/tools.md", import.meta.url), "utf8").replace(/\s+/g, " ");
       assert.ok(
         docs.includes(
-          "Once EchelonGraph's API serves it, a CPE match carries that end in its own field, as NVD states it, `cpe_version_end_excluding` (the first version the matched range no longer holds) or `cpe_version_end_including` (the last one it holds), absent where the range sets no end. Only the first cut level of the text and the first thinned level of `data` keep them, so a CPE answer cut past those levels, as typical ones are, carries them only with `full: true`.",
+          "Once EchelonGraph's API serves it, a CPE match carries that end in its own field, as its source states it, `cpe_version_end_excluding` (the first version the matched range no longer holds) or `cpe_version_end_including` (the last one it holds), absent where the range sets no end. Only the first cut level of the text and the first thinned level of `data` keep them, so a CPE answer cut past those levels, as typical ones are, carries them only with `full: true`.",
         ),
         "docs/tools.md does not say when a CPE match carries its range end",
       );
@@ -317,7 +318,7 @@ describe(`check_affected against a stub of ${PATH} [${ERA}]`, () => {
       assert.equal(levels.length, 6, block);
       for (const l of levels) assert.match(l, /"fixed_in"/, l);
     });
-    it("assessed with 0 matches is measured, worded as a measured empty result, and clears only the not_affected advisories", async () => {
+    it("assessed with 0 matches is measured, says it is no proof of safety (#4411), and clears only the not_affected advisories", async () => {
       const res = await call({ ecosystem: "npm", package: "lodash", version: "4.17.21" }, registry({ version: "4.17.21", not_affected_count: 10 }));
       const sc = res.structuredContent;
       assert.notEqual(res.isError, true);
@@ -325,7 +326,8 @@ describe(`check_affected against a stub of ${PATH} [${ERA}]`, () => {
       assert.equal(sc.coverage.count, 0);
       assert.equal(sc.coverage.not_affected_count, 10);
       const n = noteOf(res);
-      assert.match(n, /0 CVEs match this version, a measured result \(we looked and found nothing that matches\), not a lookup failure\./);
+      assert.ok(n.includes("0 CVEs match this version in the records this check read; the lookup did not fail. That is not proof that the version is safe: the check does not read every range EchelonGraph holds, and a new or corrected range can reach it later than its source published it. For a CVE you have in mind, get_cve's affected_ranges gives the versions its own record names."), n);
+      assert.doesNotMatch(n, /measured result|found nothing/);
       // #3767 (the review's S2): one per CVE however many of its records are stored, a CVE no advisory record names the
       // package for among them where its CNA's purl statement calls the version unaffected, which cve_remediation answers
       // not_assessed (#3825).
@@ -335,7 +337,7 @@ describe(`check_affected against a stub of ${PATH} [${ERA}]`, () => {
     it("assessed with 0 matches on the CPE path is measured too", async () => {
       const res = await call({ product: "openssl", version: "99.0.0" }, cpe({ version: "99.0.0" }));
       assert.equal(res.structuredContent.state, "measured");
-      assert.match(noteOf(res), /0 CVEs match this version, a measured result/);
+      assert.match(noteOf(res), /0 CVEs match this version in the records this check read; the lookup did not fail\. That is not proof that the version is safe/);
     });
   });
 

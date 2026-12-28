@@ -121,7 +121,7 @@ type OutputSchema = z.ZodType & StandardSchemaWithJSON;
 
 export type VendorAdvisoryKit = {
   api: (path: string, init?: { headers?: Record<string, string>; method?: string; body?: string }) => Promise<ApiResult>;
-  failed: (tool: string, f: Failure) => ToolResult;
+  failed: (tool: string, f: Failure, extra?: { note: string; coverage: Record<string, unknown> }) => ToolResult;
   // index.ts's one sentence for a failure: quoted when the vendors' windows cannot be read.
   describeFailure: (f: Failure) => string;
   badInput: (tool: string, why: string) => ToolResult;
@@ -378,6 +378,10 @@ const windowItem = (w: VendorWindow, heldOnly: boolean) => {
   const collecting = notCollectedOk(w) ? `; collection_state ${stateShown(w) ?? "of a value this server does not read"}` : "";
   return `${w.vendor} (${scoped}${reading}${collecting})`;
 };
+
+// #3596: get_vendor_advisory's sentence on a 404 from a vendor whose window is on record.
+const notHeldNote = (w: VendorWindow) =>
+  `What EchelonGraph holds of ${vendorShort(w)}: ${windowItem(w, true)}. An advisory it published outside that is not held, so this is not a finding that the advisory does not exist.`;
 
 // ── Whether each vendor is being collected (#3464) ──
 
@@ -1023,6 +1027,14 @@ export function registerVendorAdvisoryTools(server: McpServer, kit: VendorAdviso
       const windowsRead = readWindows();
       const r = await kit.api(`/api/v1/public/vendor-advisories/${encodeURIComponent(vendor)}/${encodeURIComponent(id)}`);
       if (!r.ok && r.kind === "http" && r.status === 404 && INTERNAL_ID.test(id)) return internalIdRefusal(vendor, id, r.path);
+      if (!r.ok && r.kind === "http" && r.status === 404 && !authority) {
+        // #3596: an advisory from outside the vendor's window is not held, so its 404 says what is: without it an agent
+        // can tell its user no such advisory exists (GitHub's unreviewed GHSA-c9cr-34rr-8gpr, published 2022, answered a
+        // bare "advisory not found" on 3.1.5). A vendor with no window on record answers the plain 404.
+        const held = await windowsRead;
+        const known = held.ok ? (held.windows.find((x) => x.vendor === vendor) ?? null) : null;
+        if (known) return kit.failed(tool, r, { note: ` ${notHeldNote(known)}`, coverage: { vendor_window: known } });
+      }
       if (!r.ok) return kit.failed(tool, r);
       const w = await windowsRead;
       // The founder's bar (#3878): every advisory and record carries EchelonGraph's own page of it.

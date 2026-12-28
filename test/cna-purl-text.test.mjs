@@ -18,7 +18,7 @@
 //   - the notes, on production's answers of 2026-11-11 (test/fixtures/cna-purl-wire.json) for npm suneditor 3.3.0 and
 //     3.4.0, Maven org.apache.tomee:openejb-http 11.0.0 and CVE-2026-124494: check_affected names the matches only the
 //     CNA makes, check_sbom and scan_manifest count them, the not-assessed reason no longer says the package was "not
-//     located" and, where CNA records were read, says how many and that the name is not in doubt, the 0-match note says
+//     located" and, where CNA records were read, says how many and that the name entered is the one they use, the 0-match note says
 //     a CNA-only CVE may be among those not_affected_count counts (#3825), and cve_remediation says the installed
 //     fixed_in is the CNA's, not an advisory's; the UNDETERMINED sentence naming the CNA is held on an answer written in
 //     core-backend's shape, not read from production (cna_only_not_assessed: production served no such answer to us);
@@ -54,7 +54,7 @@ const OLD_REMEDIATION_METHOD_CLAUSE = "An installed version's verdict and fixed_
 const OLD_UNDETERMINED = /CVEs? with advisories naming this package could not be decided/;
 
 // The registry path's sentence of check_affected's description, and what it lacks.
-const REGISTRY_SENTENCE = /The registry path takes [^.]*\./;
+const REGISTRY_SENTENCE = /The registry path takes (?:[^.]|\.(?=\S))*\./; // OSV.dev's dot ends no sentence
 export function cnaDescriptionProblems(description) {
   const s = description.match(REGISTRY_SENTENCE)?.[0];
   if (!s) return ["the description has no registry-path sentence"];
@@ -72,7 +72,8 @@ export function cnaDescriptionProblems(description) {
 export function cnaMethodProblems(method) {
   const out = [];
   if (!method.includes("(match_method cna package url)")) out.push("names no match_method cna package url");
-  if (!/each CVE no advisory record holds for it whose CVE record's CNA names it by package URL|for a language package's CVE none names, its CNA's purl statement/.test(method)) {
+  // #4411: "it reads", never "holds".
+  if (!/a CVE that no advisory range it reads names the package for on its CNA's package URL statement alone|for a language package's CVE none of these names, its CNA's purl statement/.test(method)) {
     out.push("does not name the CVE record's CNA statement by package URL as the source of a CVE no advisory record names the package for");
   }
   if (!/A package only CNA records name is never answered clean|never clean alone/.test(method)) out.push("does not say a CNA statement alone never clears");
@@ -104,7 +105,8 @@ describe("#3767: the CNA-only purl source, in descriptions and methods (with 3.2
   it("check_affected's registry method and the batch route's method name the CNA's statement, read for a language registry's package, and that it alone never clears", () => {
     assert.deepEqual(cnaMethodProblems(CA.REGISTRY_METHOD), []);
     assert.deepEqual(cnaMethodProblems(MB.METHOD), []);
-    assert.match(CA.REGISTRY_METHOD, /A package only CNA records name is never answered clean\.$/);
+    assert.match(CA.REGISTRY_METHOD, /A package only CNA records name is never answered clean\. It does not read every range EchelonGraph holds, and a new or corrected range can reach it later than its source published it\.$/);
+    assert.match(MB.METHOD, /the ranges it reads from OSV\.dev, which also carries GitHub's advisories, not every range EchelonGraph holds/);
     // The registries named, as core-backend's registryEcosystems has them (cve/pkgmatch.go): npm, PyPI, Maven and nine more.
     assert.ok(CA.REGISTRY_METHOD.includes("(npm, PyPI, Maven and nine other registries; not a Linux distribution's, CRAN's or Hackage's)"), CA.REGISTRY_METHOD);
     assert.doesNotMatch(CA.REGISTRY_METHOD, /and the like/);
@@ -218,7 +220,7 @@ describe("#3767: the notes on production's CNA-only answers (npm suneditor 3.3.0
     const note = noteOf(res);
     assert.ok(
       note.includes(
-        "AFFECTED: 2 CVEs match this version. Every match is on the CVE record's CNA statement alone (match_method cna package url: CVE-2026-124494, CVE-2026-124422): no OSV advisory record names this package for those CVEs, so the CNA is the only source.",
+        "AFFECTED: 2 CVEs match this version. Every match is on the CVE record's CNA statement alone (match_method cna package url: CVE-2026-124494, CVE-2026-124422): no advisory range this check read names this package for those CVEs.",
       ),
       note,
     );
@@ -227,7 +229,7 @@ describe("#3767: the notes on production's CNA-only answers (npm suneditor 3.3.0
     assert.doesNotMatch(noteOf(await call("check_affected", { ecosystem: "npm", package: "suneditor", version: "3.3.0" })), /CNA statement alone/);
     // One of two.
     state.match = { ...WIRE.match, matches: [WIRE.match.matches[0], asRegistryPackage(WIRE.match.matches[1])] };
-    assert.match(noteOf(await call("check_affected", { ecosystem: "npm", package: "suneditor", version: "3.3.0" })), / 1 match is on the CVE record's CNA statement alone \(match_method cna package url: CVE-2026-124494\): no OSV advisory record names this package for that CVE, so the CNA is the only source\./);
+    assert.match(noteOf(await call("check_affected", { ecosystem: "npm", package: "suneditor", version: "3.3.0" })), / 1 match is on the CVE record's CNA statement alone \(match_method cna package url: CVE-2026-124494\): no advisory range this check read names this package for that CVE\./);
   });
   it("check_affected: a package only CNA records name is not assessed, and its undetermined CVEs name the CNA (an answer in core-backend's shape, not read from production)", async () => {
     state.match = WIRE.cna_only_not_assessed;
@@ -238,7 +240,7 @@ describe("#3767: the notes on production's CNA-only answers (npm suneditor 3.3.0
     const note = noteOf(res);
     assert.ok(
       note.includes(
-        "(not_assessed_reason package_not_in_advisory_corpus): EchelonGraph holds no advisory record for this package in this ecosystem, so the package was not cleared: a CVE record's CNA may name it by package URL, but a CNA statement alone never clears a package (such CVEs are counted in not_affected_count or listed in undetermined, never as a clean answer). 3 CVE records' CNAs name this package by package URL (advisories_considered 3); none calls this version affected, so the name is not in doubt, and a CNA statement alone never clears it.",
+        "(not_assessed_reason package_not_in_advisory_corpus): this check read no advisory record for this package in this ecosystem, so the package was not cleared: a CVE record's CNA may name it by package URL, but a CNA statement alone never clears a package (such CVEs are counted in not_affected_count or listed in undetermined, never as a clean answer). 3 CVE records' CNAs name this package by package URL (advisories_considered 3), so the name you entered is the one those CVE records use; none of them was decided to affect this version, and a CNA statement alone never clears it.",
       ),
       note,
     );
@@ -260,7 +262,7 @@ describe("#3767: the notes on production's CNA-only answers (npm suneditor 3.3.0
       /or a CVE no advisory holds whose CNA statement for the package could not be decided\)\./,
     );
   });
-  it("check_affected: production's tomee openejb-http 11.0.0, named only by CNA purls, says how many CNAs name it and that the name is not in doubt", async () => {
+  it("check_affected: production's tomee openejb-http 11.0.0, named only by CNA purls, says how many CNAs name it and that the name entered is the one they use, never that none calls it affected (#3840)", async () => {
     state.match = WIRE.match_not_in_corpus;
     const args = { ecosystem: "Maven", package: "org.apache.tomee:openejb-http", version: "11.0.0" };
     const res = await call("check_affected", args);
@@ -269,7 +271,7 @@ describe("#3767: the notes on production's CNA-only answers (npm suneditor 3.3.0
     const note = noteOf(res);
     assert.ok(
       note.includes(
-        "never as a clean answer). 7 CVE records' CNAs name this package by package URL (advisories_considered 7); none calls this version affected, so the name is not in doubt, and a CNA statement alone never clears it. A count of 0 here does not mean this version is not affected",
+        "never as a clean answer). 7 CVE records' CNAs name this package by package URL (advisories_considered 7), so the name you entered is the one those CVE records use; none of them was decided to affect this version, and a CNA statement alone never clears it. A count of 0 here does not mean this version is not affected",
       ),
       note,
     );
@@ -281,14 +283,22 @@ describe("#3767: the notes on production's CNA-only answers (npm suneditor 3.3.0
     state.match = { ...WIRE.match_not_in_corpus, advisories_considered: 0, not_affected_count: 0 };
     const none = noteOf(await call("check_affected", args));
     assert.ok(none.includes("never as a clean answer); the ecosystem and package name are worth checking. A count of 0"), none);
-    assert.doesNotMatch(none, /name this package by package URL \(advisories_considered|not in doubt/);
+    assert.doesNotMatch(none, /name this package by package URL \(advisories_considered|the name you entered is the one/);
     // One record: the singular.
     state.match = { ...WIRE.match_not_in_corpus, advisories_considered: 1, not_affected_count: 1 };
     assert.ok(
       noteOf(await call("check_affected", args)).includes(
-        " 1 CVE record's CNA names this package by package URL (advisories_considered 1); it does not call this version affected, so the name is not in doubt, and a CNA statement alone never clears it.",
+        " 1 CVE record's CNA names this package by package URL (advisories_considered 1), so the name you entered is the one that CVE record uses; it was not decided to affect this version, and a CNA statement alone never clears it.",
       ),
     );
+    // #3840 controls: an undetermined row can carry a statement that calls the version affected (cna_range_conflict), so
+    // no count says none calls it affected, and a CNA can mistype a purl, so none says the name is not in doubt.
+    for (const k of [1, 3, 7]) {
+      state.match = { ...WIRE.match_not_in_corpus, advisories_considered: k, not_affected_count: k };
+      const note = noteOf(await call("check_affected", args));
+      assert.doesNotMatch(note, /none calls this version affected|does not call this version affected|not in doubt/, note);
+      assert.match(note, k === 1 ? /; it was not decided to affect this version,/ : /; none of them was decided to affect this version,/, note);
+    }
   });
   it("check_affected: production's suneditor 3.4.0, assessed with 0 matches, says a CNA-only CVE may be among not_affected_count's, which cve_remediation answers not_assessed (#3825)", async () => {
     state.match = WIRE.match_cleared;
@@ -311,7 +321,7 @@ describe("#3767: the notes on production's CNA-only answers (npm suneditor 3.3.0
       undetermined_count: 1, undetermined: [{ cve_id: "CVE-2099-37572", reason: "version_not_comparable" }],
     };
     const note = noteOf(await call("check_affected", { product: "openssl", version: "3.0.0" }));
-    assert.match(note, /UNDETERMINED: 1 CVE whose NVD CPE match criteria name this product could not be decided at this version/);
+    assert.match(note, /UNDETERMINED: 1 CVE whose CPE data names this product could not be decided at this version/);
     assert.doesNotMatch(note, /advisor|CNA/);
   });
   for (const [tool, args] of [
@@ -336,7 +346,7 @@ describe("#3767: the notes on production's CNA-only answers (npm suneditor 3.3.0
       const row = res.structuredContent.data.results.find((r) => r.purl === state.purl);
       assert.equal(row.verdict, "affected");
       const note = noteOf(res);
-      assert.ok(note.includes("2 matches, on 1 component, are on the CVE record's CNA statement alone (match_method cna package url): no OSV advisory record names the package for those CVEs, so the CNA is the only source."), note);
+      assert.ok(note.includes("2 matches, on 1 component, are on the CVE record's CNA statement alone (match_method cna package url): no advisory range this check read names the package for those CVEs."), note);
       // Control: the same row, made from an advisory record.
       state.match = { ...WIRE.match, matches: WIRE.match.matches.map(asRegistryPackage) };
       assert.doesNotMatch(noteOf(await call(tool, args)), /CNA statement alone/);

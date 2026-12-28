@@ -7,6 +7,8 @@
 //
 // What a tool keeps for itself: how it reads its input into purls, its own refusals, and how its
 // note says what it read. Everything after "these are the distinct purls to check" is here.
+import { sentCredits } from "../advisoryCredit.js";
+import { affectedNotCovered, releaseCoverageSchema, releaseSentences } from "../releaseCoverage.js";
 import * as z from "zod";
 import { CNA_PACKAGE_URL, blankUnreadableDisputes, disputedOf, disputesSentence, fixedInDisputeSchema, isDispute, unreadDisputesSentence, versionEvidenceSchema } from "../fixedInDispute.js";
 import { WEIGHT_BATCH_ROW, answerCost, mostAnswerBytes, tooLargeToHold } from "../parseBudget.js";
@@ -89,7 +91,7 @@ export const MAX_PURL_LEN = 512;
 // matcher", "as GET .../match" for "the same matcher GET /api/v1/public/cves/match uses", and "No CPE match, score or
 // ranking."; the detail is in docs/tools.md and the note's sentence on each match the CNA alone makes.
 export const METHOD =
-  "EchelonGraph's registry matcher (POST /api/v1/public/cves/match/batch, as GET .../match given an ecosystem): each purl is mapped to its OSV ecosystem, package and version, and matched against EchelonGraph's OSV.dev advisory ranges and, for a language package's CVE none names, its CNA's purl statement (match_method cna package url), never clean alone. No CPE match, score or ranking.";
+  "The registry matcher (POST /api/v1/public/cves/match/batch): each purl, as ecosystem, package and version, against the ranges it reads from OSV.dev, which also carries GitHub's advisories, not every range EchelonGraph holds, and, for a language package's CVE none of these names, its CNA's purl statement (match_method cna package url), never clean alone. No CPE match or score.";
 
 // Always in the envelope's notes, whatever the answer: the refusals a model must not read as clean.
 export const DISTRO_NOTE =
@@ -194,6 +196,11 @@ export function mergeAnswers(answers: object[]): Record<string, unknown> {
   }
   const last = answers[answers.length - 1];
   if (field(last, "answered_at") !== undefined) out.answered_at = field(last, "answered_at");
+  // #4411: each batch names the credits of its own packages, so the whole names every one once. A batch that names none
+  // (the API's switch was turned meanwhile) leaves the field out, and notes carries ours for the whole list.
+  const credits = answers.map(sentCredits);
+  if (credits.every((c) => c.length)) out.advisory_credits = [...new Set(credits.flat())];
+  else delete out.advisory_credits;
   out.results = results;
   return out;
 }
@@ -493,7 +500,12 @@ export function verdictSentences(d: object, g: Sending): { sentences: string[]; 
   }
 
   const rows = field(d, "results");
+  // #4469: affected rows on a release that is not covered are listed, and not assessed in full, so they alone don't make
+  // the answer a measured one, as check_affected's isn't.
+  let notInFull = 0;
   if (Array.isArray(rows)) {
+    notInFull = affectedNotCovered(rows);
+    out.push(...releaseSentences(rows));
     const hits = rows.filter((r) => field(r, "verdict") === "affected");
     if (hits.length) {
       out.push(affectedSaid(hits));
@@ -522,7 +534,7 @@ export function verdictSentences(d: object, g: Sending): { sentences: string[]; 
     }
     if (cnaOnly > 0) {
       out.push(
-        `${plural(cnaOnly, "match", "matches")}, on ${plural(cnaRows, "component", "components")}, ${cnaOnly === 1 ? "is" : "are"} on the CVE record's CNA statement alone (match_method cna package url): no OSV advisory record names the package for ${cnaOnly === 1 ? "that CVE" : "those CVEs"}, so the CNA is the only source.`,
+        `${plural(cnaOnly, "match", "matches")}, on ${plural(cnaRows, "component", "components")}, ${cnaOnly === 1 ? "is" : "are"} on the CVE record's CNA statement alone (match_method cna package url): no advisory range this check read names the package for ${cnaOnly === 1 ? "that CVE" : "those CVEs"}.`,
       );
     }
     // #3391: the matches whose range the CVE's own record (its CNA) and the advisory disagree on, each with its note.
@@ -542,7 +554,7 @@ export function verdictSentences(d: object, g: Sending): { sentences: string[]; 
       );
     }
   }
-  return { sentences: out, assessed: affected + notAffected + undetermined };
+  return { sentences: out, assessed: affected - notInFull + notAffected + undetermined };
 }
 
 // The coverage fields every batch-route tool reports on its sending.
@@ -578,10 +590,11 @@ export const Row = z.looseObject({
   ecosystem: opt(z.string()),
   package: opt(z.string()),
   version: opt(z.string()),
-  assessed: opt(z.boolean()).describe("Whether the matcher produced a verdict for this component. false is never clean."),
+  assessed: opt(z.boolean()).describe("Whether the matcher assessed this component in full. false is never clean; beside verdict affected (release_not_covered) the CVEs listed apply, and newer ones may be missing."),
   not_assessed_reason: opt(z.string()).describe(
-    "Why assessed is false: package_not_in_advisory_corpus, no_decidable_advisory, advisory_lookup_failed, candidate_window_truncated, time_budget, distro_release_unknown, purl_type_unsupported, version_missing or invalid_component.",
+    "Why assessed is false: package_not_in_advisory_corpus, no_decidable_advisory, advisory_lookup_failed, candidate_window_truncated, time_budget, distro_release_unknown, purl_type_unsupported, version_missing, invalid_component or release_not_covered (a Linux release that release_coverage names; the only one that can stand beside verdict affected).",
   ),
+  release_coverage: releaseCoverageSchema(),
   code: opt(z.string()),
   error: opt(z.string()),
   cve_ids: opt(z.array(z.string())),
@@ -662,6 +675,7 @@ export const batchDataShape = {
           purl_type_unsupported: z.number().optional(),
           version_missing: z.number().optional(),
           invalid_component: z.number().optional(),
+          release_not_covered: z.number().optional().describe("Components on a Linux release that is not covered, with no CVE listed; those with CVEs listed are counted in affected."),
         }),
       ).describe("The not_assessed components, counted by not_assessed_reason."),
       lookups: opt(z.number()),

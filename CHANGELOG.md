@@ -6,6 +6,64 @@ with a provenance attestation by the release workflow of
 [github.com/echelongraph/echelongraph-mcp](https://github.com/echelongraph/echelongraph-mcp),
 from the commit tagged `v<version>`.
 
+## 3.2.17 — 2026-12-28
+
+CVEs on ended Linux releases are named as what they are (#4469). `check_affected`, `check_sbom` and
+`scan_manifest` say what they read, and credit it (#4411). And wording, so that no answer reads as more certain
+than its data (#4414, #3840, #3596, #3375, #4379). No verdict changes. 3.2.16 was prepared but never published;
+its changes are in this version.
+
+- **Linux releases without free security support (#4469)**, such as Debian 10 and Alpine 3.20. Since 24 December
+  2026 EchelonGraph's API answers them `assessed: false` with `not_assessed_reason` `release_not_covered`, and
+  still lists the CVEs that apply. The prompt `am_i_affected` told the assistant to write "the lookup did not
+  evaluate this version" for every `assessed: false`, which could leave those CVEs out. It now has them listed,
+  with the API's own sentence that newer ones may be missing; `sbom_review` and `workload_triage` say the same
+  of such rows. `check_affected` and `check_sbom` name the reason and quote that sentence, once per release,
+  and their schemas type `release_coverage`. A `check_sbom` answer made of such rows alone has the `state`
+  `not_assessed`, as `check_affected`'s has.
+- **0 matches is not proof that a version is safe.** Through 3.2.15 `check_affected` called it "a measured
+  result (we looked and found nothing that matches)". For npm `vite` 7.3.7 that was wrong: EchelonGraph
+  held GitHub's range for CVE-2026-140097, which holds that version, and the check did not read it. The
+  note now says that the check does not read every range EchelonGraph holds, that a new or corrected
+  range can reach it late, and that `get_cve`'s `affected_ranges` gives the versions a CVE's own record
+  names. The method of all three tools says which ranges they read, not which EchelonGraph holds.
+- **"The only source" is gone.** Where only the CVE record's CNA names a package, the answer says that no
+  advisory range the check read names it. A package that is not found "was not cleared" because the
+  check read no advisory record for it, where 3.2.15 said that EchelonGraph holds none.
+- **The CPE path's limit.** The description says that it cannot order a Linux distribution's version, such
+  as 3.0.11-1~deb12u2, and that the registry path orders Debian's and Alpine's. Through 3.2.15 it said of both paths that a CVE
+  undecidable at a version is never reported as safe.
+- **CPE data isn't always NVD's.** Until NVD has added its CPE data to a CVE, EchelonGraph builds it from the
+  CVE record. `check_affected`'s description, method, notes and field descriptions called it NVD's throughout;
+  they now name both sources. The answer doesn't say which of the two a match rests on.
+- **Where the ranges come from.** `check_affected`'s description and the method of `check_sbom` and
+  `scan_manifest` now say that the ranges are read from OSV.dev, which also carries GitHub's advisories.
+- **Credits.** Every answer of the registry path, and every answer of `check_sbom` and `scan_manifest`,
+  names the databases its ranges come from and their licences, once, in `notes`: one line for language
+  packages, one for Alpine and Debian packages. Where EchelonGraph's API names the
+  credit in its answer (`advisory_credits`), that line stands in `notes` in place of ours.
+- **`check_affected`'s CNA-named sentence (#3840)**: where CVE records' CNA statements name the package by
+  package URL and none was decided to affect the version, the note no longer says that none of them calls the
+  version affected, or that the name is not in doubt. An `undetermined` row can carry a statement that does
+  call it affected, and a CNA can mistype a package URL. It now says that the name entered is the one those CVE
+  records use, and that none of them was decided to affect this version.
+- **`get_vendor_advisory`'s not-found answer (#3596)**: a 404 from a vendor whose window is on record now
+  also says what EchelonGraph holds of that vendor, and carries that window in `coverage.vendor_window`, so
+  an advisory published outside it is not read as one that does not exist.
+- **What `score_confidence` counts (#4414)**: the field's text in `get_cve` and `search_cves`, and
+  `docs/tools.md`, now say that it also counts entries that GitHub copied from NVD's feed without review, so
+  for those CVEs it can be higher than it would be without the copy. The text of `score_factors` says the same
+  of `cvss.agreement`: for those CVEs "unanimous" can mean one rating read twice. The values are unchanged.
+- **Notes split into whole sentences (#3375)**: a note is no longer split after "e.g." or "i.e.".
+- **`cve_remediation`'s sentence for an empty `fix_references` (#4379)**: it no longer says that no reference of
+  the CVE record is tagged as a patch or mitigation. The API leaves out a tagged link into a collection of
+  exploits, detection rules, CVE records, advisories or packages, such as the Metasploit module cited for
+  CVE-2024-1709, so an empty list does not show that nothing is tagged, or that no fix exists.
+- Shorter: `check_affected`'s description no longer says that echelongraph.io/am-i-affected uses the same
+  matcher. The `method` of every answer still does.
+- Tests only: the large-body slot test accepts a wait of 295 ms or more against its 300 ms timeout
+  (#4235).
+
 ## 3.2.15 — 2026-12-14
 
 `get_cve`'s `kisa_knvd_records` carries the post's day in Korea (#4112).

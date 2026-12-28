@@ -972,8 +972,13 @@ describe("#4054 NCSC (Korea)'s records: whole or not at all, at every level of t
     const shipped = existsSync(tsFile) ? tsFile : jsFile;
     assert.ok(existsSync(shipped), `neither ${tsFile} nor ${jsFile} is here`);
     const src = readFileSync(shipped, "utf8");
-    assert.ok(/export const sentences = \(t(?:: string)?\)(?:: string\[\])? =>\s*t\s*\.replace\(\/\\s\+\/g, " "\)\s*\.trim\(\)\s*\.split\(\/\(\?<=\[\.!\?\]\)\\s\+\/\)/.test(src), `${shipped}'s sentences() is not the one this control runs`);
-    const sentences = (t) => t.replace(/\s+/g, " ").trim().split(/(?<=[.!?])\s+/).filter(Boolean);
+    // #3375: sentences() no longer splits after "e.g." or "i.e."; the split this control runs is that one, word for word.
+    const SPLIT = String.raw`.split(/(?<=[.!?])(?<!\b(?:e\.g|i\.e)\.)\s+/)`;
+    assert.ok(
+      /export const sentences = \(t(?:: string)?\)(?:: string\[\])? =>\s*t\s*\.replace\(\/\\s\+\/g, " "\)\s*\.trim\(\)\s*\.split\(/.test(src) && src.includes(SPLIT),
+      `${shipped}'s sentences() is not the one this control runs`,
+    );
+    const sentences = (t) => t.replace(/\s+/g, " ").trim().split(/(?<=[.!?])(?<!\b(?:e\.g|i\.e)\.)\s+/).filter(Boolean);
     const folded = sentences(`${NCSC}, 「${nbspTitle}」, ${ncscURL}.`);
     assert.ok(folded.length > 1 && !folded.join(" ").includes(nbspTitle), "CONTROL: the title passes the note's sentences unchanged");
   });

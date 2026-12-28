@@ -40,7 +40,7 @@ export const versionEvidenceSchema = () => open(VERSION_EVIDENCE).describe(VERSI
 // the match path counts such a CVE in not_affected_count where the CNA calls the version unaffected (#3825).
 export const CNA_PACKAGE_URL = "cna package url";
 export const MATCH_METHOD_FIELD =
-  "How the match was made, as the API sends it. Registry path: registry package (an advisory record EchelonGraph holds names the package for the CVE), or cna package url (none does, and the CVE record's CNA names the package by package URL: its statement is the only source, matched_criteria is that purl as the CNA wrote it, version_evidence is cna_affected_range and match_confidence 0.8). CPE path: the CPE matcher's method. A later value is relayed too.";
+  "How the match was made, as the API sends it. Registry path: registry package (an advisory record EchelonGraph holds names the package for the CVE), or cna package url (no advisory record the check read does, and the CVE record's CNA names the package by package URL: the match rests on that statement alone, matched_criteria is that purl as the CNA wrote it, version_evidence is cna_affected_range and match_confidence 0.8). CPE path: the CPE matcher's method. A later value is relayed too.";
 // The reasons core-backend gives an undetermined CVE (cve/pkgmatch.go Undetermined*, cve/pkgmatch_cnapurl.go): named in
 // a description, not an enum, so a reason a later API adds is relayed as it is today. On the CPE path (#3151)
 // version_not_comparable comes from a CPE range, not an advisory record, and the sentence says so.

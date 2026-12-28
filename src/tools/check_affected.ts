@@ -2,9 +2,9 @@
 // endpoint as echelongraph.io/am-i-affected, GET /api/v1/public/cves/match (core-backend
 // internal/cve/handler.go MatchByProductPublic). Two lookup paths, chosen by the input:
 //
-//   cpe       {product, version}: the CPE matcher (matchByProductPublic). CVEs whose NVD CPE
-//             product field is this token and whose version range includes this version. It
-//             matches the product token across vendors; each match names the vendor NVD asserts
+//   cpe       {product, version}: the CPE matcher (matchByProductPublic). CVEs whose CPE
+//             data (NVD's, or the CVE record's until NVD has its own) has this token and whose version range includes this version. It
+//             matches the product token across vendors; each match names its CPE's vendor
 //             (cpe_vendor) and whether that vendor was verified (vendor_unknown).
 //   registry  {ecosystem, package, version}: the registry matcher (matchByPackage). The OSV
 //             advisory records EchelonGraph holds for this package, each decided against this
@@ -33,6 +33,8 @@
 // epss_score, effective_score, effective_severity and score_assessed as the API sent them.
 import * as z from "zod";
 import { CNA_PACKAGE_URL, DISPUTE_THIN, MATCH_METHOD_FIELD, UNDETERMINED_REASON_FIELD, blankUnreadableDisputes, disputedOf, disputesSentence, fixedInDisputeSchema, isDispute, unreadDisputesSentence, versionEvidenceSchema } from "../fixedInDispute.js";
+import { creditForEcosystem, takeCredits } from "../advisoryCredit.js";
+import { RELEASE_NOT_COVERED, RELEASE_NOT_COVERED_WHY, releaseCoverageSchema, releaseSaid } from "../releaseCoverage.js";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { answering, FULL_ARG, GET_CVE_WHOLE, TEXT_BUDGET_DESCRIPTION, type DataCut, type TextCut } from "../textBudget.js";
 
@@ -68,7 +70,7 @@ export const MATCH_PATH = "/api/v1/public/cves/match";
 export const MATCH_HEADERS = { product: "X-EG-Product", version: "X-EG-Version", ecosystem: "X-EG-Ecosystem", package: "X-EG-Package" } as const;
 
 const CPE_METHOD =
-  "EchelonGraph's CPE matcher over its CVE corpus, the matcher behind echelongraph.io/am-i-affected and EchelonGraph's scanner: CVEs whose NVD CPE match criteria name this product token and whose version range includes this version.";
+  "EchelonGraph's CPE matcher over its CVE corpus, the matcher behind echelongraph.io/am-i-affected and EchelonGraph's scanner: CVEs whose CPE data (NVD's, or the CVE record's until NVD adds its own) covers this version of this product token.";
 // Round 11 (the round-10 verify's d5 F8): the method every registry answer carries names the CNA statements the API
 // reads beside each advisory. #3767: since #3757 (core-backend cve/pkgmatch_cnapurl.go) it also decides, for a language
 // registry's package, a CVE no advisory record holds for the package whose CVE record's CNA names it by package URL, on
@@ -77,15 +79,18 @@ const CPE_METHOD =
 // registryEcosystems (cve/pkgmatch.go): npm, PyPI, Maven, Go, Packagist, NuGet, crates.io, RubyGems, Hex, Pub, SwiftURL
 // and GitHub Actions; a CNA purl of a distro, CRAN, Hackage, CocoaPods, conda or Conan type names "another collection"
 // (cve/pkgmatch_fixedin.go cnaPurlTypes). test/cna-purl-text.test.mjs holds the sentences.
+// #4411: it says which ranges it reads, not which EchelonGraph holds: npm vite 7.3.7 was answered "0 CVEs match, a measured
+// result" while GitHub's range for CVE-2026-140097, which holds it, was on record and on the CVE's page. True with
+// core-backend's MATCH_GITHUB_RANGES off (OSV.dev publishes GitHub's reviewed advisories) and on.
 export const REGISTRY_METHOD =
-  "EchelonGraph's registry matcher, the matcher behind echelongraph.io/am-i-affected for a registry package: the OSV advisory records EchelonGraph holds for this package in this ecosystem, each decided against this version as affected, not affected, or undetermined, for a language registry's package (npm, PyPI, Maven and nine other registries; not a Linux distribution's, CRAN's or Hackage's) with the CVE record's CNA statements read beside each; and, for such a package, each CVE no advisory record holds for it whose CVE record's CNA names it by package URL, decided on that statement alone (match_method cna package url). A package only CNA records name is never answered clean.";
+  "EchelonGraph's registry matcher, the matcher behind echelongraph.io/am-i-affected for a registry package. It decides this version, as affected, not affected or undetermined, on the advisory ranges it reads for this package in this ecosystem, from OSV.dev, which also carries GitHub's advisories; for a language registry's package (npm, PyPI, Maven and nine other registries; not a Linux distribution's, CRAN's or Hackage's) it reads the CVE record's CNA statements beside them, and decides a CVE that no advisory range it reads names the package for on its CNA's package URL statement alone (match_method cna package url). A package only CNA records name is never answered clean. It does not read every range EchelonGraph holds, and a new or corrected range can reach it later than its source published it.";
 const NO_TIME = "measured_at is null: a match answer carries no observation time, and each matched CVE is a record of the CVE feed, polled from its sources on a schedule.";
 const NO_FRESHNESS = "freshness is null: the match answer carries no time at which the feed's pollers last completed.";
 
 // Why an answer says assessed false (core-backend cve/cpematch.go, cve/pkgmatch.go). One sentence
 // each, worded so that none reads as a clean result.
 // package_not_in_advisory_corpus's last clause, said only where no record of the package was read (advisories_considered
-// 0 or absent): where CNA records were read, cnaNamedSentence says the name is not in doubt instead.
+// 0 or absent): where CNA records were read, cnaNamedSentence says the name entered is the one they use instead.
 const NAME_WORTH_CHECKING = "; the ecosystem and package name are worth checking.";
 const REASONS: Record<string, string> = {
   product_not_in_cpe_corpus:
@@ -99,10 +104,13 @@ const REASONS: Record<string, string> = {
   // #3767: since #3757 a CVE record's CNA may name the package by package URL where no advisory record does; the lookup
   // reads it, and still answers this reason unless a CNA statement calls the version affected.
   package_not_in_advisory_corpus:
-    `EchelonGraph holds no advisory record for this package in this ecosystem, so the package was not cleared: a CVE record's CNA may name it by package URL, but a CNA statement alone never clears a package (such CVEs are counted in not_affected_count or listed in undetermined, never as a clean answer)${NAME_WORTH_CHECKING}`,
+    `this check read no advisory record for this package in this ecosystem, so the package was not cleared: a CVE record's CNA may name it by package URL, but a CNA statement alone never clears a package (such CVEs are counted in not_affected_count or listed in undetermined, never as a clean answer)${NAME_WORTH_CHECKING}`,
   no_decidable_advisory:
     "EchelonGraph holds advisories for this package, but none of its CVEs could be decided either way at this version (see undetermined: an advisory that could not be decided, the CVE record's own CNA statements that could not be read against it, or a CVE no advisory holds whose CNA statement for the package could not be decided).",
   advisory_lookup_failed: "the advisory lookup failed.",
+  // #4469: the one reason that can stand beside matches. The note gives the API's own sentence (releaseSaid), and this one
+  // only where an answer carries none.
+  [RELEASE_NOT_COVERED]: RELEASE_NOT_COVERED_WHY,
 };
 
 // The reasons this version describes, and any other string, which the note names as one it does not.
@@ -128,7 +136,7 @@ const Match = z.looseObject({
   matched_criteria: opt(z.string()),
   match_method: opt(z.string()).describe(MATCH_METHOD_FIELD),
   match_confidence: opt(z.number()),
-  cpe_vendor: opt(z.string()).describe("The vendor NVD's CPE asserts for this match."),
+  cpe_vendor: opt(z.string()).describe("The vendor the matched CPE names."),
   vendor_unknown: opt(z.boolean()).describe("true: the vendor was not verified, so the match is real but its attribution to your vendor is not."),
   match_reason: opt(z.string()),
   version_evidence: versionEvidenceSchema(),
@@ -147,13 +155,13 @@ const Match = z.looseObject({
   ),
   // #3391: the CVE's own record and the advisory disagree on this range (fixedInDispute.ts).
   fixed_in_dispute: fixedInDisputeSchema(),
-  // #2834: CPE matches only (core-backend cve/cpematch.go ProductMatch): the matched NVD range's
-  // own end, as NVD states it, in its own field and never as fixed_in.
+  // #2834: CPE matches only (core-backend cve/cpematch.go ProductMatch): the matched CPE range's
+  // own end, as its source states it, in its own field and never as fixed_in.
   cpe_version_end_excluding: opt(z.string()).describe(
-    "CPE match: NVD's versionEndExcluding for the range that matched, the first version that range no longer holds. Not a fix, and never fixed_in: another range of the same CVE, or a vendor backport, can sit past it. Absent on a registry match, and where the range sets no such end.",
+    "CPE match: the matched CPE range's versionEndExcluding, the first version that range no longer holds. Not a fix, and never fixed_in: another range of the same CVE, or a vendor backport, can sit past it. Absent on a registry match, and where the range sets no such end.",
   ),
   cpe_version_end_including: opt(z.string()).describe(
-    "CPE match: NVD's versionEndIncluding for the range that matched, the last version that range holds. Not a fix, and never fixed_in. Absent on a registry match, and where the range sets no such end.",
+    "CPE match: the matched CPE range's versionEndIncluding, the last version that range holds. Not a fix, and never fixed_in. Absent on a registry match, and where the range sets no such end.",
   ),
 });
 const Undetermined = z.looseObject({
@@ -170,8 +178,9 @@ const DATA = z.looseObject({
   ecosystem: opt(z.string()),
   ecosystem_recognised: opt(z.boolean()),
   package: opt(z.string()),
-  assessed: opt(z.boolean()).describe("count depends on it. true: the lookup evaluated this component. false: it did not, and count 0 says nothing about whether this version is affected."),
+  assessed: opt(z.boolean()).describe("count depends on it. true: the lookup evaluated this component. false: it did not, or not in full (release_not_covered); any CVE listed then applies, and count 0 says nothing about whether this version is affected."),
   not_assessed_reason: opt(REASON),
+  release_coverage: releaseCoverageSchema(),
   match_layer: opt(z.string()).describe("Which lookup path answered."),
   cve_ids: opt(z.array(z.string())),
   matches: opt(z.array(Match)),
@@ -184,7 +193,7 @@ const DATA = z.looseObject({
   excluded: z.unknown().optional(),
   undetermined_count: opt(z.number()),
   undetermined: opt(z.array(Undetermined)),
-  not_affected_count: opt(z.number()).describe("CVEs decided as not affecting this version: on the registry path one per CVE, however many of its advisory records are stored (advisories_considered counts those, and each CVE only its CNA names the package for once, decided or not); beside assessed false (package_not_in_advisory_corpus) the count is CNA records only, and is not a clean answer."),
+  not_affected_count: opt(z.number()).describe("CVEs decided as not affecting this version: on the registry path one per CVE, however many of its advisory records are stored (advisories_considered counts those, and each CVE only its CNA names the package for once, decided or not); beside assessed false (package_not_in_advisory_corpus) the count is CNA records only, and is not a clean answer; with release_not_covered it is always 0."),
   degraded: opt(z.boolean()).describe("true: the lookup ran out of time."),
   undecidable_excluded_count: opt(z.number()),
   undecided_candidate_count: opt(z.number()),
@@ -212,7 +221,7 @@ const COVERAGE = z.strictObject({
 // an undecidable advisory "A CVE undecidable" (a CNA-only CVE is reported so too). Every claim is kept.
 export const CHECK_AFFECTED_TITLE = "Am I affected? (product or package at a version)";
 export const CHECK_AFFECTED_DESCRIPTION =
-  "Whether a product or package at a given version is affected by known CVEs, from the same matcher as echelongraph.io/am-i-affected. The CPE path takes product (an NVD CPE product token, such as nginx) and version, and returns the CVEs whose NVD CPE match criteria include it at that version; each match names the vendor NVD asserts (cpe_vendor), verified or not (vendor_unknown). The registry path takes ecosystem (npm, PyPI, Maven and other OSV ecosystem names), package and version, and decides each OSV advisory EchelonGraph holds for that package, and each CVE only its CNA names by purl, as affected, not affected or undetermined. count depends on assessed: assessed false means the lookup did not evaluate this component, not_assessed_reason says why, and a count of 0 there is not a finding of not affected. A CVE undecidable at this version is reported as undetermined (undetermined_count, and up to 50 of them in undetermined), never as safe. Each match carries cve_id, kev_listed, ransomware, epss_score, effective_score, effective_severity and score_assessed (false: not yet scored; echelongraph_score withheld). A registry match also carries interval, the affected interval holding it, and fixed_in, the lowest unaffected version above it, or null with fixed_in_reason; a CPE match carries no fixed_in. All four inputs travel in request headers, never in the URL." +
+  "Whether a product or package at a version is affected by known CVEs. The CPE path takes product (an NVD CPE product token: nginx) and version, and returns the CVEs whose CPE data (the CVE record's until NVD adds its own) covers that version; each match names its CPE's vendor (cpe_vendor), verified or not (vendor_unknown). The registry path takes ecosystem (OSV names: npm, PyPI), package and version, and decides each CVE as affected, not affected or undetermined on the ranges it reads from OSV.dev, which also carries GitHub's advisories, or, where none names the package, its CNA's purl statement; 0 matches is no proof of safety. assessed false (not_assessed_reason says why) is never clean: a count of 0 there is not a finding of not affected; an ended Linux release's CVEs apply. On the registry path a CVE undecidable at this version is reported as undetermined (undetermined_count), never as safe; the CPE path can't order a distribution's version; the registry path orders Debian's and Alpine's. Each match carries kev_listed, ransomware, epss_score, effective_score, effective_severity and score_assessed (false: not yet scored). A registry match also carries interval, the affected interval holding it, and fixed_in, the lowest unaffected version above it, or null with fixed_in_reason; a CPE match has none. Inputs travel in request headers, never in the URL." +
   " " +
   TEXT_BUDGET_DESCRIPTION +
   " Cut, the excluded and undetermined samples keep their first 10 entries, each its cve_id and reason, cve_ids keeps its first 10, and each match keeps cve_id, kev_listed, ransomware, epss_score, effective_score, score_assessed and fixed_in at least. Every CPE match stays in the text; near the cap, a registry list's last matches can leave it, and the note says how many.";
@@ -249,7 +258,7 @@ function matchesNote(matches: unknown[]): string {
   const unverified = matches.filter((m) => field(m, "vendor_unknown") === true).length;
   let out = "";
   if (unverified > 0) {
-    out += ` ${unverified === matches.length ? "Every match has" : `${plural(unverified, "match has", "matches have")}`} vendor_unknown true: matched on the product name, so the vendor NVD asserts (cpe_vendor) is not verified to be the one you run.`;
+    out += ` ${unverified === matches.length ? "Every match has" : `${plural(unverified, "match has", "matches have")}`} vendor_unknown true: matched on the product name, so the vendor its CPE names (cpe_vendor) is not verified to be the one you run.`;
   }
   if (kev > 0) out += ` ${plural(kev, "of them is", "of them are")} listed in CISA-KEV (kev_listed)${ransomware > 0 ? `, ${ransomware} with known ransomware use` : ""}.`;
   if (unscored.length > 0) {
@@ -260,13 +269,16 @@ function matchesNote(matches: unknown[]): string {
 }
 
 // #3767 (the review's S4): package_not_in_advisory_corpus beside advisories_considered above 0. No advisory record names
-// the package, so every row read is a CVE record's CNA statement naming it by package URL, one per CVE (#3757), and none
-// called the version affected (MatchByPackage answers it assessed then): the name is right, and the package is still not
-// cleared. Production's Maven org.apache.tomee:openejb-http 11.0.0 (2026-11-11): advisories_considered 7, not_affected_count 7.
+// the package, so every row read is a CVE record's CNA statement naming it by package URL, one per CVE (#3757): the name
+// entered is the one those records use, and the package is still not cleared. #3840: it never says none calls the version
+// affected or that the name is not in doubt. An undetermined row can still carry a statement that calls the version affected
+// (cna_range_conflict, core-backend cve/pkgmatch_cnapurl.go), and a CNA can mistype a purl; "none of them was decided to
+// affect this version" holds in both cases. Production's Maven org.apache.tomee:openejb-http 11.0.0 (2026-11-11):
+// advisories_considered 7, not_affected_count 7.
 export function cnaNamedSentence(n: number): string {
   return n === 1
-    ? ` 1 CVE record's CNA names this package by package URL (advisories_considered 1); it does not call this version affected, so the name is not in doubt, and a CNA statement alone never clears it.`
-    : ` ${n} CVE records' CNAs name this package by package URL (advisories_considered ${n}); none calls this version affected, so the name is not in doubt, and a CNA statement alone never clears it.`;
+    ? ` 1 CVE record's CNA names this package by package URL (advisories_considered 1), so the name you entered is the one that CVE record uses; it was not decided to affect this version, and a CNA statement alone never clears it.`
+    : ` ${n} CVE records' CNAs name this package by package URL (advisories_considered ${n}), so the name you entered is the one those CVE records use; none of them was decided to affect this version, and a CNA statement alone never clears it.`;
 }
 
 // #3767: the matches only the CVE record's CNA makes (match_method "cna package url", core-backend
@@ -278,7 +290,7 @@ export function cnaOnlyNote(matches: unknown[]): string {
   if (ids.length === 0) return "";
   const shown = `${ids.slice(0, 10).join(", ")}${ids.length > 10 ? ` and ${ids.length - 10} more` : ""}`;
   const which = ids.length === matches.length ? (ids.length === 1 ? "The match is" : "Every match is") : plural(ids.length, "match is", "matches are");
-  return ` ${which} on the CVE record's CNA statement alone (match_method cna package url: ${shown}): no OSV advisory record names this package for ${ids.length === 1 ? "that CVE" : "those CVEs"}, so the CNA is the only source.`;
+  return ` ${which} on the CVE record's CNA statement alone (match_method cna package url: ${shown}): no advisory range this check read names this package for ${ids.length === 1 ? "that CVE" : "those CVEs"}.`;
 }
 
 // #2834: what the registry matches say about a fix. fixed_in is the first version above this one
@@ -456,6 +468,9 @@ async function checkAffected(kit: CheckAffectedKit, a: Args): Promise<ToolResult
     let note = kit.okHead(TOOL, r.status);
     if (assessed === true) {
       note += ` (state: measured) assessed: true, so the lookup evaluated ${what}.`;
+    } else if (assessed === false && reason === RELEASE_NOT_COVERED) {
+      // #4469: "A count of 0 here does not mean ..." below is for a lookup that looked at nothing; here CVEs may be listed.
+      note += ` (state: not_assessed) NOT ASSESSED: assessed is false for ${what} (not_assessed_reason ${reason}): ${releaseSaid(d, count, considered)}`;
     } else if (assessed === false) {
       const cnaNamed = reason === "package_not_in_advisory_corpus" && considered !== null && considered > 0;
       const known = reason === null ? undefined : REASONS[reason];
@@ -474,7 +489,7 @@ async function checkAffected(kit: CheckAffectedKit, a: Args): Promise<ToolResult
     if (count !== null && count > 0) {
       note += ` AFFECTED: ${plural(count, "CVE matches", "CVEs match")} this version${capped === true ? " (capped: true, so the list stopped at its cap and more may match)" : ""}.${matchesNote(matches)}${cnaOnlyNote(matches)}${fixedInNote(matches)}${disputesSentence(disputedOf(matches))}${unreadDisputesSentence(unreadDisputes)}`;
     } else if (count === 0 && assessed === true) {
-      note += ` 0 CVEs match this version, a measured result (we looked and found nothing that matches), not a lookup failure.`;
+      note += ` 0 CVEs match this version in the records this check read; the lookup did not fail. That is not proof that the version is safe: the check does not read every range EchelonGraph holds, and a new or corrected range can reach it later than its source published it. For a CVE you have in mind, get_cve's affected_ranges gives the versions its own record names.`;
       if (lookup === "registry" && notAffected !== null) note += ` ${plural(notAffected, "CVE was", "CVEs were")} decided not to affect this version (not_affected_count, one per CVE however many of its records are stored), and only those are cleared; a CVE no advisory record names the package for counts here where its CNA's purl statement calls this version unaffected, on that statement alone, and cve_remediation answers that CVE not_assessed.`;
     }
     // #3767: on the registry path a CVE is undetermined from an advisory record or, since #3757, from the CVE record's
@@ -484,7 +499,7 @@ async function checkAffected(kit: CheckAffectedKit, a: Args): Promise<ToolResult
       const whose =
         lookup === "registry"
           ? "whose advisory records name this package, or whose CVE record's CNA names it by package URL,"
-          : "whose NVD CPE match criteria name this product";
+          : "whose CPE data names this product";
       note += ` UNDETERMINED: ${plural(undetermined, "CVE", "CVEs")} ${whose} could not be decided at this version (undetermined_count, one per CVE, listed in undetermined): report ${undetermined === 1 ? "it" : "them"} as undetermined, never as safe.`;
     }
     if (candidatesCapped === true && reason !== "candidate_window_truncated") note += " candidates_capped is true: not every candidate CVE was loaded, so more CVEs may match than the answer lists.";
@@ -509,7 +524,8 @@ async function checkAffected(kit: CheckAffectedKit, a: Args): Promise<ToolResult
         degraded,
       },
       freshness: null,
-      notes: [NO_TIME, NO_FRESHNESS],
+      // #4411: the credit, by the ecosystem the API answered for (its canonical name), else the one asked for.
+      notes: [NO_TIME, NO_FRESHNESS, ...((layer ?? lookup) === "registry" ? takeCredits(d, [creditForEcosystem(str(d, "ecosystem") || ecosystem)]) : [])],
     }, CHECK_AFFECTED_TEXT);
   } catch (e) {
     return kit.crashed(TOOL, e);

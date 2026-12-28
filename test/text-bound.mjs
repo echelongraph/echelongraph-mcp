@@ -630,7 +630,7 @@ export const SHAPED = [
   // #3767 (3.2.3): +342 in each (24,955 and 14,500 before), REGISTRY_METHOD (339 to 681 characters) naming the CVEs only
   // the CVE record's CNA names by purl (#3757), for a language registry's package (npm, PyPI, Maven and nine others), and
   // that a package only CNA records name is never answered clean.
-  { label: "check_affected, PyPI django 1.11.0 (the registry path)", tool: "check_affected", page: "default", args: { ecosystem: "PyPI", package: "django", version: "1.11.0" }, fixture: "check_affected", answers: ["django"], repeat: { matches: 29 }, size: 25_297, structured: 14_842 },
+  { label: "check_affected, PyPI django 1.11.0 (the registry path)", tool: "check_affected", page: "default", args: { ecosystem: "PyPI", package: "django", version: "1.11.0" }, fixture: "check_affected", answers: ["django"], repeat: { matches: 29 }, size: 26_037, structured: 15_577 },
   // #3013's review: each thinned match keeps ransomware, effective_score and score_assessed too,
   // which workload_triage reads (structured 17,122 before, text 31,303: the DATA CUT sentence names
   // the fields); all 50 rows still stay.
@@ -638,7 +638,7 @@ export const SHAPED = [
   // 3.1.1 with full: true, 2026-10-25), replayed whole. Through 3.1.1 the case repeated the file's
   // batch rows, every 5th of production's 50 from 2026-10-04 (2 of its 18 affected), to 50: 31,348
   // and 21,262, 14.6% under production's structured 24,884 (hosted 3.0.0, 2026-10-11).
-  { label: "check_sbom, Juice Shop 11.1.2 (50 components)", tool: "check_sbom", page: "default", args: () => ({ sbom: JSON.parse(fs.readFileSync(JUICE_SHOP, "utf8")) }), fixture: "check_sbom", answers: ["juice_shop"], size: 35_065, structured: 25_225 },
+  { label: "check_sbom, Juice Shop 11.1.2 (50 components)", tool: "check_sbom", page: "default", args: () => ({ sbom: JSON.parse(fs.readFileSync(JUICE_SHOP, "utf8")) }), fixture: "check_sbom", answers: ["juice_shop"], size: 35_726, structured: 25_881 },
   {
     label: "check_sbom, 2,000 purls (10 batches of 200)",
     tool: "check_sbom",
@@ -664,7 +664,7 @@ export const SHAPED = [
     // or runs of them) and the text had no page sentence; 21 rows still. #3269's third review:
     // 37,402 and 29,973 before the note named the rows left out with a KEV-listed match apart and
     // gave the sizes of the calls that check them again; 21 rows still.
-    size: 37_413, structured: 29_986,
+    size: 38_058, structured: 29_775,
   },
   // What production answers the same call from a fresh budget (src/tools/check_sbom.ts MAX_PURLS):
   // six batches, then 429 asking for a wait past the call's 50 s, so 1,200 rows and 800 purls in
@@ -696,7 +696,7 @@ export const SHAPED = [
     // had no page sentence; 20 rows still, chosen by fit (a larger row passed for a smaller).
     // #3269's third review: 38,630 and 29,801 before the note named the rows left out with a
     // KEV-listed match apart and gave the sizes of the calls that check them again; 20 rows still.
-    size: 38_718, structured: 29_891,
+    size: 39_305, structured: 29_622,
   },
   // #2817: production's answer after core-backend with #2817 was deployed and before the OSV
   // backfill has run (prod-shaped/cve_intel.json, read again 2026-10-05T07:38Z): every
@@ -710,7 +710,7 @@ export const SHAPED = [
   // characters of text against the 16,540 of check_sbom's rows repeated to 64, so the case now
   // replays production's own answer for this lock (fixtures/prod-shaped/scan_manifest.json, all 64
   // rows); 16,540 / 28,633 on the repeated rows.
-  { label: "scan_manifest, package-lock.json (64 packages)", tool: "scan_manifest", page: "default", args: () => ({ files: [{ filename: "package-lock.json", content: TREE_LOCK() }] }), fixture: "scan_manifest", answers: ["batch"], size: 32_922, structured: 22_787 }, // #3013's review: 16,401 and 22,761 before the thinned match's three fields and the note's "whole with full: true" on not_checked; all 64 rows stay
+  { label: "scan_manifest, package-lock.json (64 packages)", tool: "scan_manifest", page: "default", args: () => ({ files: [{ filename: "package-lock.json", content: TREE_LOCK() }] }), fixture: "scan_manifest", answers: ["batch"], size: 33_582, structured: 23_442 }, // #3013's review: 16,401 and 22,761 before the thinned match's three fields and the note's "whole with full: true" on not_checked; all 64 rows stay
   {
     label: "scan_manifest, package-lock.json of 1,500 entries (1,400 distinct purls, 100 from git)",
     tool: "scan_manifest",
@@ -734,7 +734,7 @@ export const SHAPED = [
     // named the rows left out with a KEV-listed match apart (scan_manifest gives no re-check
     // sizes: its rows are checked again through check_sbom, by purls its note does not give); 20
     // rows still.
-    size: 38_391, structured: 29_900,
+    size: 38_962, structured: 29_862,
   },
   // #3074: 17,355 until the fixed_branches description and the several-ranges note said how an
   // installed version's fix moves past an overlapping range (+199). #3039: +204 text and +231

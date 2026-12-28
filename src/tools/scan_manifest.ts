@@ -23,6 +23,7 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import * as z from "zod";
 import { answering, FULL_ARG, TEXT_BUDGET_DESCRIPTION, type TextCut } from "../textBudget.js";
 import { BUDGETS, WEIGHT_MANIFEST_ENTRY, WEIGHT_MANIFEST_ITEM, documentCost, lockfileEntries, nonBlankLines, tomlEstimate, tomlPackages, tooLargeToHold, LOCAL_INSTEAD, type Budgets } from "../parseBudget.js";
+import { creditsForPurls, takeCredits } from "../advisoryCredit.js";
 import { BUSY_WHY, sbomData, sbomText, type CheckSbomDeps } from "./check_sbom.js";
 import { isHttpEntrypoint, parseBudgeted } from "../runtime.js";
 import {
@@ -461,6 +462,7 @@ export async function scanManifest<F extends FailureLike>(deps: CheckSbomDeps<F>
       not_checked_by_reason: by,
     };
     const notes = [NOT_CHECKED_NOTE, CLEAN_NOTE, DISTRO_NOTE, MEASURED_AT_NOTE, FRESHNESS_NOTE];
+    const credits = creditsForPurls(x.purls); // #4411
 
     // Nothing to send: every entry is a range, a local path, a VCS checkout or unread. The answer
     // says so, entry by entry; no request is made, and nothing is measured.
@@ -474,7 +476,7 @@ export async function scanManifest<F extends FailureLike>(deps: CheckSbomDeps<F>
         method: METHOD,
         coverage: { ...fileCoverage, ...sendingCoverage(g, 0, undefined) },
         freshness: null,
-        notes,
+        notes: [...notes, ...credits],
       }, manifestText(0, x.not_checked_total));
     }
 
@@ -494,7 +496,7 @@ export async function scanManifest<F extends FailureLike>(deps: CheckSbomDeps<F>
       method: METHOD,
       coverage: { ...fileCoverage, ...sendingCoverage(g, x.purls.length, field(data, "summary")) },
       freshness: null,
-      notes,
+      notes: [...notes, ...takeCredits(data, credits)],
     }, manifestText(g.sent, x.not_checked_total));
   } catch (e) {
     return deps.crashed(tool, e);

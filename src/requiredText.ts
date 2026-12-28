@@ -168,9 +168,18 @@ export const PATCH_AVAILABLE_WITHDRAWN =
 export const KEV_LISTED_DEPRECATED = "Deprecated: the same value as kev_seen_in_observations, kept for compatibility.";
 export const KEV_OBSERVATION_FLAG = "It is the radar's observation flag, not CISA-KEV catalog status";
 export const KEV_CATALOG_FLAG = "The CISA-KEV catalog flag:";
+// #4414: LEGAL's sentence of 23 Dec 2026, word for word. The scorer (scoring/scorer.go ghsaConfidence)
+// takes GitHub's entry as a second source beside the headline CVSS, also where GitHub copied the
+// entry from NVD's feed unreviewed. It goes when the scorer stops counting such a copy.
+export const SCORE_CONFIDENCE_COPIES =
+  "It also counts entries that GitHub copied from NVD's feed without review, so for those CVEs it can be higher than it would be without the copy.";
+// The label of the same comparison (scorer.go addCVSSAgreement), passed on inside score_factors: also LEGAL's yes
+// of 23 Dec 2026, and it goes with the sentence above.
+export const CVSS_AGREEMENT_COPIES =
+  'cvss.agreement compares the CVSS scores EchelonGraph read. It also counts entries that GitHub copied from NVD\'s feed without review, so for those CVEs "unanimous" can mean one rating read twice.';
 export const REQUIRED_IN_OUTPUT_SCHEMA: Readonly<Record<string, Readonly<Record<string, readonly string[]>>>> = {
-  get_cve: { "data.patch_available": [PATCH_AVAILABLE_WITHDRAWN] },
-  search_cves: { "data.cves[].patch_available": [PATCH_AVAILABLE_WITHDRAWN] },
+  get_cve: { "data.patch_available": [PATCH_AVAILABLE_WITHDRAWN], "data.score_confidence": [SCORE_CONFIDENCE_COPIES], "data.score_factors": [CVSS_AGREEMENT_COPIES] },
+  search_cves: { "data.cves[].patch_available": [PATCH_AVAILABLE_WITHDRAWN], "data.cves[].score_confidence": [SCORE_CONFIDENCE_COPIES], "data.cves[].score_factors": [CVSS_AGREEMENT_COPIES] },
   cve_exposure: {
     "data.kev_listed": [KEV_LISTED_DEPRECATED, KEV_OBSERVATION_FLAG],
     "data.kev_seen_in_observations": [KEV_OBSERVATION_FLAG],

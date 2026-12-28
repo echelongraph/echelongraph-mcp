@@ -93,7 +93,7 @@ import {
   type TextCut,
   type Truncated,
 } from "./textBudget.js";
-import { HOSTING_COUNTRY, HOSTING_COUNTRY_DB, KEV_CATALOG_FLAG, KEV_LISTED_DEPRECATED, KEV_OBSERVATION_FLAG, PATCH_AVAILABLE_WITHDRAWN, SHODAN_ATTRIBUTION, SHODAN_OWNERSHIP } from "./requiredText.js";
+import { CVSS_AGREEMENT_COPIES, HOSTING_COUNTRY, HOSTING_COUNTRY_DB, KEV_CATALOG_FLAG, KEV_LISTED_DEPRECATED, KEV_OBSERVATION_FLAG, PATCH_AVAILABLE_WITHDRAWN, SCORE_CONFIDENCE_COPIES, SHODAN_ATTRIBUTION, SHODAN_OWNERSHIP } from "./requiredText.js";
 
 // The package actually running, read from the package.json that ships beside dist/. The MCP
 // handshake (serverInfo) and the User-Agent both carry its name and version, so the API's
@@ -435,11 +435,13 @@ type Envelope = {
 
 // A note, one sentence per entry. Sentences end in ".", "!" or "?" before whitespace, so a URL,
 // a version or a field path (observed.total, crt.sh) does not split one.
+// #3375: never after "e.g." or "i.e.", which end no sentence: the #3011 refusal's "(e.g. CVE-2024-3400 for Palo Alto
+// Networks, …)" reached notes as two fragments, one ending "(e.g.".
 export const sentences = (t: string): string[] =>
   t
     .replace(/\s+/g, " ")
     .trim()
-    .split(/(?<=[.!?])\s+/)
+    .split(/(?<=[.!?])(?<!\b(?:e\.g|i\.e)\.)\s+/)
     .filter(Boolean);
 // A timestamp worth relaying as one: see realInstant below.
 export const instantOrNull = (s: string | undefined): string | null => (realInstant(s) ? s : null);
@@ -523,11 +525,17 @@ function reportUnusable(error: ErrorInfo): void {
 }
 const errorOf = (f: Failure): ErrorInfo => ({ kind: f.kind, path: f.path, status: f.status ?? null, message: f.detail });
 
-export const failed = (tool: string, f: Failure): ToolResult => {
+// #3596: `extra` adds a tool's own sentence after the failure's, and its coverage (get_vendor_advisory's vendor window on a 404).
+export const failed = (tool: string, f: Failure, extra?: { note: string; coverage: Record<string, unknown> }): ToolResult => {
   if (f.kind === "http" && f.status === 400) {
     return failure("invalid_input", `${tool} FAILED ${INVALID_INPUT}: ${describeFailure(f)} ${REJECTED_INPUT}`, errorOf(f));
   }
-  return failure("failed", `${tool} FAILED: ${describeFailure(f)} ${f.kind === "http" && f.status === 404 ? NO_RECORD : NOT_A_FINDING}`, errorOf(f));
+  return failure(
+    "failed",
+    `${tool} FAILED: ${describeFailure(f)} ${f.kind === "http" && f.status === 404 ? NO_RECORD : NOT_A_FINDING}${extra?.note ?? ""}`,
+    errorOf(f),
+    extra?.coverage ?? null,
+  );
 };
 
 export const badInput = (tool: string, why: string): ToolResult =>
@@ -3407,7 +3415,7 @@ const CVERecord = z.looseObject({
       inputs: z.unknown().optional(),
     }),
   ).describe(EG_PRIORITY_FIELD),
-  score_confidence: opt(z.string()).describe("How confident EchelonGraph is in its score: NONE when score_assessed is false."),
+  score_confidence: opt(z.string()).describe(`How confident EchelonGraph is in its score: NONE when score_assessed is false. ${SCORE_CONFIDENCE_COPIES}`),
   score_assessed: opt(z.boolean()).describe(
     "Whether EchelonGraph has scored the CVE. true: echelongraph_score, echelongraph_severity and echelongraph_risk are its score. false: the CVE is NOT YET SCORED, not scored 0, and any of those three it carries is a placeholder, not a rating; the API may leave them out. Absent (an API older than the field): the answer does not say whether the CVE was scored.",
   ),
@@ -3419,7 +3427,8 @@ const CVERecord = z.looseObject({
     "The SSVC decision (Act, Attend, Track* or Track) EchelonGraph computes with CISA's decision table at medium mission impact. CISA publishes the table and, for some CVEs, its inputs, not a decision for a CVE. score_factors.ssvc gives the decision at low, medium and high mission impact, with each input and its source.",
   ),
   score_factors: z.unknown().optional().describe(
-    "EchelonGraph's evidence for its score. ssvc: the SSVC decision at every mission impact level, each input with its source. bod_26_04 (scorer v3.4 and later): CISA BOD 26-04's remediation timeline, if_publicly_exposed and if_not_publicly_exposed, each a list of CERT/CC's keys (3DF, 3D, 14D, 60D, FSU) named in timelines, with kev, automatable and technical_impact, each with its source; source cisa_bod_26_04_default is CISA's own default for a CVE not in KEV that nobody has assessed. eg_severity, eg_likelihood and eg_priority (scorer v4.0): the same objects as the record's top-level fields. eg_risk.severity_source (v4.0): what EG Risk's severity term read, eg_severity, vendor_severity, or unknown_kev_most_urgent (no severity published for a CISA KEV CVE, so the most urgent value; v4.1: unknown_eu_kev_most_urgent, the same for a CVE only ENISA's EU KEV lists). eu_kev (scorer v4.1): present when ENISA's EU KEV catalogue lists the CVE, { listed, source, attribution }, which says that ENISA lists it and carries ENISA's acknowledgement (Source: ENISA EUVD); rule_triggered eu_kev_exploitation is the rule that floors such a CVE at 9.0 when CISA's KEV catalog does not list it.",
+    "EchelonGraph's evidence for its score. ssvc: the SSVC decision at every mission impact level, each input with its source. bod_26_04 (scorer v3.4 and later): CISA BOD 26-04's remediation timeline, if_publicly_exposed and if_not_publicly_exposed, each a list of CERT/CC's keys (3DF, 3D, 14D, 60D, FSU) named in timelines, with kev, automatable and technical_impact, each with its source; source cisa_bod_26_04_default is CISA's own default for a CVE not in KEV that nobody has assessed. eg_severity, eg_likelihood and eg_priority (scorer v4.0): the same objects as the record's top-level fields. eg_risk.severity_source (v4.0): what EG Risk's severity term read, eg_severity, vendor_severity, or unknown_kev_most_urgent (no severity published for a CISA KEV CVE, so the most urgent value; v4.1: unknown_eu_kev_most_urgent, the same for a CVE only ENISA's EU KEV lists). eu_kev (scorer v4.1): present when ENISA's EU KEV catalogue lists the CVE, { listed, source, attribution }, which says that ENISA lists it and carries ENISA's acknowledgement (Source: ENISA EUVD); rule_triggered eu_kev_exploitation is the rule that floors such a CVE at 9.0 when CISA's KEV catalog does not list it. " +
+      CVSS_AGREEMENT_COPIES,
   ),
   epss_score: opt(z.number()),
   epss_percentile: opt(z.number()),
